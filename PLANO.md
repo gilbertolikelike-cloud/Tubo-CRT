@@ -225,3 +225,14 @@ Tudo que ele mandou está em `referencias/` (gifs, folhas de sprites, os 2 model
 FEITO nesta rodada: ⚠️ por opção, desenhos na TV, modo mangá.
 AINDA NÃO FEITO: lupa de tela (MediaProjection), GIF Studio, duelo da noite (coroa, roleta, fúria), efeitos/HDR (20 quadrados), capas de música e PDF por internet, painel 4 (lista de músicas/PDFs com capas), temperatura do celular e contador de FPS, tamanho mínimo/máximo da letra, voz para ler PDF, modos do Clicker (alvo único, multi alvos, OCR), olho de peixe na TV, mecânicas do jogo dos patos (vida, corações, chefe aos 100, Renascer), explicações dos versículos, módulos do theWord, medalhas OURO/RGB (regra de ganhar), remover GIFs/músicas com direitos autorais para a versão pública.
 Voz para PDF (resposta dada ao Gilberto): o modelo RVC (.pth + .index) NÃO roda dentro do app (precisa de PyTorch, GPU/CPU forte e de uma fala-base para converter). Caminho viável: gerar os áudios no computador/Colab e importar como a dublagem; ou usar a voz de leitura do próprio Android (TTS) para ler o PDF em voz alta.
+
+## Atualização 20 (versionCode 25) — leitura em voz alta, FPS, temperatura
+- Leitor de PDF/CBZ: botões "🔊 Ler" / "⏹ Parar" e "Voz 1x" (1, 1.25, 1.5, 0.85). Fluxo: página -> OCR (ML Kit, offline, text-recognition 16.0.1) -> voz do Android (pt-BR) -> próxima página; já faz o OCR da página seguinte enquanto fala; páginas sem texto são puladas. Código em ReadAloud.java (interface Host para o BookView).
+- NOVA DEPENDÊNCIA: app/build.gradle (dependencies com ML Kit) + gradle.properties android.useAndroidX=true. Se o build falhar, o erro mais provável está aqui. APK fica maior (~+10-15 MB).
+- PLANO DA VOZ PIPER: o Gilberto vai gravar ~2 h de fala limpa e treinar no Colab (fine-tuning de uma voz pt-BR). Quando trouxer o .onnx: trocar TextToSpeech por Piper dentro de ReadAloud (precisa de biblioteca nativa; testar com ele). Escrever também o caderno do Colab (converter MP3, cortar em trechos de 2-15 s, transcrever, corrigir, treinar) quando ele pedir.
+- Opções (Sistema e extras): "Temperatura do celular" e "Mostrar FPS no painel" (FPS aparece abaixo de CEL no céu do painel).
+
+## Atualização 21 (versionCode 26) — mangá CBZ em português ficava pequeno
+- Bug (prints do Gilberto, One Piece PT): o tamanho da página vinha da 1ª imagem do CBZ; como a capa era larga, todas as páginas em pé ficavam pequenas no meio de uma área enorme (o CBZ em inglês, com capa em pé, ficava certo).
+- Correção: tamanho da página = MEDIANA das páginas em pé (todas as imagens têm a proporção lida ao abrir); FOLHAS DUPLAS DINÂMICAS no CBZ: capa sozinha, imagem larga (proporção > 1,1) ocupa a folha inteira, o resto em pares, página sozinha quando a seguinte é larga (buildSpreads, testado). Troca de página direta nesse modo; "Página(s) x-y" acompanha. PDF continua como antes.
+- (v25 junto): leitura em voz alta com OCR, FPS e temperatura — ver Atualização 20.

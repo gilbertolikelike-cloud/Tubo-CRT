@@ -54,6 +54,8 @@ public class BookActivity extends Activity implements BookView.Listener {
     private String currentKey = "";
     private Entry current;
     private TextView tabBooks, tabFolders;
+    private ReadAloud readAloud;
+    private Button readBtn;
     private int libTab;                                   // 0 = Livros (todos), 1 = Pastas (navegar como na TV)
     private String bTree;                                 // pasta aberta na aba Pastas (null = lista das pastas)
     private final List<String> bStack = new ArrayList<>(); // ids das pastas por onde entrou
@@ -536,6 +538,21 @@ public class BookActivity extends Activity implements BookView.Listener {
         book = new BookView(this);
         book.setManga(sp.getBoolean("manga_" + currentKey, e.zip));   // CBZ já abre no modo mangá
         readerView.addView(book, new LinearLayout.LayoutParams(-1, 0, 1f));
+        if (readAloud != null) readAloud.shutdown();
+        final BookView bv = book;
+        readAloud = new ReadAloud(this, new ReadAloud.Host() {
+            @Override public void grab(int page, int width, java.util.function.Consumer<android.graphics.Bitmap> cb) { bv.grab(page, width, cb); }
+
+            @Override public int pageCount() { return bv.pageCount(); }
+
+            @Override public int currentPage() { return bv.firstVisiblePage(); }
+
+            @Override public void showPage(int page) { bv.goTo(page + 1); }
+
+            @Override public void status(String text) { Toast.makeText(BookActivity.this, text, Toast.LENGTH_SHORT).show(); }
+
+            @Override public void stopped() { if (readBtn != null) readBtn.setText("🔊 Ler"); }
+        });
         buildBar();
         readerView.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         libraryView.setVisibility(View.GONE);
@@ -589,6 +606,15 @@ public class BookActivity extends Activity implements BookView.Listener {
             mangaBtn.setText(m ? "Mangá ✓" : "Mangá");
         });
         bar.addView(mangaBtn);
+        readBtn = btn("🔊 Ler", null);                        // lê o livro em voz alta, página por página
+        readBtn.setOnClickListener(v -> {
+            if (readAloud == null) return;
+            if (readAloud.isRunning()) readAloud.stop(); else { readAloud.start(); readBtn.setText("⏹ Parar"); }
+        });
+        bar.addView(readBtn);
+        final Button speedBtn = btn("Voz 1x", null);
+        speedBtn.setOnClickListener(v -> { if (readAloud != null) speedBtn.setText("Voz " + readAloud.nextRate() + "x"); });
+        bar.addView(speedBtn);
         bar.addView(ibtn("opcoes", "Cor", v -> book.cycleTheme()));
         bar.addView(ibtn("estante", "Estante", v -> closeBook()));
     }
@@ -613,6 +639,7 @@ public class BookActivity extends Activity implements BookView.Listener {
     }
 
     private void closeBook() {
+        if (readAloud != null) { readAloud.shutdown(); readAloud = null; }
         saveProgress();
         if (book != null) { book.close(); book = null; }
         readerView.removeAllViews();
@@ -627,6 +654,7 @@ public class BookActivity extends Activity implements BookView.Listener {
     }
 
     @Override protected void onDestroy() {
+        if (readAloud != null) { readAloud.shutdown(); readAloud = null; }
         if (book != null) book.close();
         super.onDestroy();
     }

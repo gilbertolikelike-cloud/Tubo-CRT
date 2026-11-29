@@ -65,6 +65,8 @@ final class BookView extends View {
     private final ColorMatrixColorFilter nightFilter = new ColorMatrixColorFilter(new ColorMatrix(new float[]{
             -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f}));
     private Source source;                 // de onde vêm as páginas: PDF ou CBZ (zip de imagens)
+    private int[] spFirst, spType;         // CBZ: lista de 'folhas duplas' (0 = par, 1 = página sozinha, 2 = imagem larga em duas páginas)
+    private final RectF uniR = new RectF();
     private boolean manga;                 // modo mangá: lê da direita para a esquerda
     private final RectF fitR = new RectF();
     private ParcelFileDescriptor pfd;
@@ -114,11 +116,15 @@ final class BookView extends View {
                 final int n = src.count();
                 if (n <= 0) throw new java.io.IOException("sem páginas");
                 final float asp = src.aspect();
+                final float[] asps = src.aspects();
+                final int[][] sps = asps == null ? null : buildSpreads(asps);
                 source = src;
                 pfd = file;
                 main.post(() -> {
                     pageCount = n;
                     aspect = asp;
+                    spFirst = sps == null ? null : sps[0];
+                    spType = sps == null ? null : sps[1];
                     left = fix(left);
                     opened = true;
                     notifyInfo();
@@ -130,6 +136,22 @@ final class BookView extends View {
             }
         });
     }
+
+    /** Renderiza uma página para o OCR da leitura em voz alta (na mesma fila do leitor, sem atropelar o PdfRenderer). */
+    void grab(final int page, final int width, final java.util.function.Consumer<Bitmap> cb) {
+        run(3, () -> {
+            Bitmap b = null;
+            try {
+                if (source != null && page >= 0 && page < source.count()) b = source.render(page, width);
+            } catch (Exception | OutOfMemoryError e) {
+                b = null;
+            }
+            final Bitmap fb = b;
+            main.post(() -> cb.accept(fb));
+        });
+    }
+
+    int firstVisiblePage() { return Math.max(0, left); }
 
     boolean isManga() { return manga; }
 
@@ -147,6 +169,7 @@ final class BookView extends View {
     private interface Source {
         int count();
         float aspect();
+        float[] aspects();                       // proporção de cada página (CBZ) ou null (PDF)
         Bitmap render(int page, int width) throws Exception;
         void close();
     }
@@ -167,6 +190,8 @@ final class BookView extends View {
         @Override public int count() { return n; }
 
         @Override public float aspect() { return asp; }
+
+        @Override public float[] aspects() { return null; }
 
         @Override public Bitmap render(int page, int width) {
             PdfRenderer.Page pg = r.openPage(page);
@@ -200,15 +225,29 @@ final class BookView extends View {
                 if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp")) imgs.add(e);
             }
             java.util.Collections.sort(imgs, (x, y) -> natural(x.getName(), y.getName()));
-            if (!imgs.isEmpty()) {
+            asps = new float[imgs.size()];
+            java.util.List<Float> portrait = new java.util.ArrayList<>(), all = new java.util.ArrayList<>();
+            for (int i = 0; i < asps.length; i++) {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inJustDecodeBounds = true;
-                try (java.io.InputStream in = zf.getInputStream(imgs.get(0))) {
+                try (java.io.InputStream in = zf.getInputStream(imgs.get(i))) {
                     BitmapFactory.decodeStream(in, null, o);
-                }
-                if (o.outWidth > 0 && o.outHeight > 0) asp = o.outWidth / (float) o.outHeight;
+                } catch (java.io.IOException ignored) { /* página ilegível: fica 0.7 */ }
+                asps[i] = o.outWidth > 0 && o.outHeight > 0 ? o.outWidth / (float) o.outHeight : 0.7f;
+                all.add(asps[i]);
+                if (asps[i] < 1f) portrait.add(asps[i]);
+            }
+            // O tamanho da página vem da MEDIANA das páginas em pé, não da 1ª (a capa/dupla larga deixava tudo pequeno)
+            java.util.List<Float> base = portrait.isEmpty() ? all : portrait;
+            if (!base.isEmpty()) {
+                java.util.Collections.sort(base);
+                asp = base.get(base.size() / 2);
             }
         }
+
+        float[] asps;
+
+        @Override public float[] aspects() { return asps; }
 
         static int natural(String a, String b) {
             int i = 0, j = 0;
@@ -283,7 +322,56 @@ final class BookView extends View {
 
     int pageCount() { return pageCount; }
 
+    /** Monta as folhas: capa sozinha; imagem larga (dupla do mangá) ocupa a folha inteira; o resto em pares. */
+    static int[][] buildSpreads(float[] asp) {
+        java.util.List<int[]> l = new java.util.ArrayList<>();
+        int n = asp.length;
+        l.add(new int[]{-1, asp[0] > 1.1f ? 2 : 1});
+        int p = 1;
+        while (p < n) {
+            if (asp[p] > 1.1f) { l.add(new int[]{p, 2}); p++; }
+            else if (p + 1 < n && asp[p + 1] <= 1.1f) { l.add(new int[]{p, 0}); p += 2; }
+            else { l.add(new int[]{p, 1}); p++; }
+        }
+        int[] f = new int[l.size()], t = new int[l.size()];
+        for (int i = 0; i < f.length; i++) { f[i] = l.get(i)[0]; t[i] = l.get(i)[1]; }
+        return new int[][]{f, t};
+    }
+
+    private int spreadIdx(int page) {
+        int idx = 0;
+        for (int i = 0; i < spFirst.length; i++) { if (spFirst[i] <= page) idx = i; else break; }
+        return idx;
+    }
+
+    private int move(int l, int dir) {
+        if (two && spFirst != null) return spFirst[Math.max(0, Math.min(spFirst.length - 1, spreadIdx(l) + dir))];
+        return fix(l + (two ? 2 : 1) * dir);
+    }
+
+    private void drawSpread(Canvas c, float cx, float pageW, float top, float pageH) {
+        int i = spreadIdx(left), first = spFirst[i], type = spType[i];
+        if (type == 2) {                                    // imagem larga: ocupa as duas páginas
+            uniR.set(cx - pageW, top, cx + pageW, top + pageH);
+            drawPage(c, Math.max(0, first), uniR);
+        } else if (type == 1) {                             // página sozinha (capa à direita; as outras do lado da leitura)
+            boolean right = first < 0 || manga;
+            drawPage(c, Math.max(0, first), right ? rr : rl);
+            drawPage(c, -1, right ? rl : rr);
+        } else if (manga) {
+            drawPage(c, first, rr);
+            drawPage(c, first + 1, rl);
+        } else {
+            drawPage(c, first, rl);
+            drawPage(c, first + 1, rr);
+        }
+    }
+
     private int fix(int v) {
+        if (two && spFirst != null) {
+            v = Math.max(-1, Math.min(v, pageCount - 1));
+            return spFirst[spreadIdx(v)];
+        }
         if (two) {
             v = Math.max(-1, Math.min(v, pageCount - 1));
             if (v >= 0 && v % 2 == 0) v--; // as páginas da esquerda são as ímpares (a 1ª página fica sozinha, na direita)
@@ -294,23 +382,29 @@ final class BookView extends View {
 
     private void notifyInfo() {
         if (listener == null) return;
+        if (two && spFirst != null) {
+            int i = spreadIdx(left);
+            int f = spFirst[i];
+            listener.onPageInfo(spType[i] == 0 ? "Páginas " + (f + 1) + "-" + (f + 2) + " de " + pageCount : "Página " + (f < 0 ? 1 : f + 1) + " de " + pageCount);
+            return;
+        }
         int a = Math.max(1, left + 1), b = Math.min(pageCount, left + 2);
         listener.onPageInfo(two && b > a ? "Páginas " + a + "-" + b + " de " + pageCount : "Página " + a + " de " + pageCount);
     }
 
     void next() {
-        if (!opened || flipP >= 0f || fix(left + (two ? 2 : 1)) == left) return;
+        if (!opened || flipP >= 0f || move(left, 1) == left) return;
         startFlip(1);
     }
 
     void prev() {
-        if (!opened || flipP >= 0f || fix(left - (two ? 2 : 1)) == left) return;
+        if (!opened || flipP >= 0f || move(left, -1) == left) return;
         startFlip(-1);
     }
 
     private void startFlip(int dir) {
-        if (manga) {
-            left = fix(left + (two ? 2 : 1) * dir);
+        if (manga || (two && spFirst != null)) {          // com folhas duplas dinâmicas a troca é direta
+            left = move(left, dir);
             notifyInfo();
             prefetch();
             invalidate();
@@ -325,7 +419,7 @@ final class BookView extends View {
     void goTo(int page1) {
         if (!opened) return;
         int p = Math.max(0, Math.min(page1 - 1, pageCount - 1));
-        left = fix(two ? (p % 2 == 1 ? p : p - 1) : p);
+        left = (two && spFirst != null) ? fix(p) : fix(two ? (p % 2 == 1 ? p : p - 1) : p);
         notifyInfo();
         prefetch();
         invalidate();
@@ -467,7 +561,7 @@ final class BookView extends View {
         if (flipP >= 0f) {
             flipP = (SystemClock.uptimeMillis() - flipStart) / 480f;
             if (flipP >= 1f) {
-                left = fix(left + (two ? 2 : 1) * flipDir);
+                left = move(left, flipDir);
                 flipP = -1f;
                 notifyInfo();
                 prefetch();
@@ -488,7 +582,9 @@ final class BookView extends View {
         if (two) {
             rl.set(cx - pageW, top, cx, top + pageH);
             rr.set(cx, top, cx + pageW, top + pageH);
-            if (flipP < 0f) {
+            if (flipP < 0f && spFirst != null) {
+                drawSpread(c, cx, pageW, top, pageH);
+            } else if (flipP < 0f) {
                 int pl = left, pr = left + 1;
                 if (manga) { pr = left < 0 ? left + 1 : left; pl = left < 0 ? -1 : left + 1; }   // capa e 1ª página à direita
                 drawPage(c, pl, rl);

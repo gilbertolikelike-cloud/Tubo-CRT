@@ -475,6 +475,8 @@ public class MainActivity extends Activity {
         {"limpar a ram", "Libera memória fechando apps em segundo plano. Pode fechar algo que você ainda queria aberto."},
         {"parar todos", "Força a parada de todos os apps em segundo plano (usa a acessibilidade). Use com cuidado: apps podem perder o que não foi salvo."},
         {"esconder a notificação", "Esconde a notificação fixa do app. O Android pode exigir que ela exista para o app continuar funcionando em segundo plano."},
+        {"temperatura do celular", "Mostra a temperatura da bateria agora. Toque para atualizar. Acima de uns 40 °C vale ligar o Modo gelado."},
+        {"mostrar fps", "Mostra no céu do painel quantos quadros por segundo o painel está desenhando. Serve para ver se o app está fluindo bem."},
         {"registro de mudanças", "Mostra a versão instalada e tudo o que mudou em cada versão."},
     };
 
@@ -641,6 +643,9 @@ public class MainActivity extends Activity {
         put(box, cat, 4, dialogButton("Limpar a RAM agora", v -> cleanRam()));
         put(box, cat, 4, dialogButton("Parar todos os apps (força parada)", v -> confirmForceStopAll()));
         put(box, cat, 4, dialogButton("Esconder a notificação (abre as configurações)", v -> openNotificationSettings()));
+        float tc = Heat.batteryTemp(this);
+        put(box, cat, 4, dialogButton("Temperatura do celular: " + (Float.isNaN(tc) ? "indisponível" : Math.round(tc) + " °C") + " (toque para atualizar)", v -> showOptions(4)));
+        put(box, cat, 4, switchRow("Mostrar FPS no painel", sp.getBoolean("show_fps", false), (b, on) -> sp.edit().putBoolean("show_fps", on).apply()));
         put(box, cat, 4, dialogButton("Registro de mudanças (logs) e versão", v -> showLogs()));
 
         ScrollView sv = new ScrollView(this);

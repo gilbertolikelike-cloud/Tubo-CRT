@@ -8,7 +8,7 @@ android {
         applicationId 'com.crtoverlay'
         minSdk 28
         targetSdk 33
-        versionCode 24
+        versionCode 26
         versionName '3.0'
     }
 
@@ -36,4 +36,9 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    // OCR no próprio celular (sem internet): lê o texto das páginas dos livros para a voz
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }

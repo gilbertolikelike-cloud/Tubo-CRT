@@ -163,6 +163,8 @@ public class BobPanel extends View implements Familiar.Host {
     private float panX, panY, winX, winY;                  // painel e janela na tela (px)
     private float drawOX, drawOY;                          // onde a janela ESTÁ de verdade na tela (o sistema move depois de pedirmos)
     private final int[] locBuf = new int[2];
+    private int fpsFrames, fpsValue;
+    private long fpsLast;
     private int screenW, screenH, fx, fy;         // fx, fy: posição do Bob, em milésimos do espaço livre da tela
     private int mode = M_NONE;
     private float downRawX, downRawY, startBobX, startBobY, lastAngle, volume, brightness;
@@ -1156,6 +1158,17 @@ public class BobPanel extends View implements Familiar.Host {
             float half = p.measureText(label) / 2f;
             p.setFakeBoldText(false);
             drawIridescent(c, label, left + 5 * d + half, top + 11 * d, 8.5f * d);
+        }
+        if (sp.getBoolean("show_fps", false)) {                  // contador de quadros por segundo
+            fpsFrames++;
+            long nowMs = SystemClock.uptimeMillis();
+            if (nowMs - fpsLast >= 1000) { fpsValue = Math.round(fpsFrames * 1000f / (nowMs - fpsLast)); fpsFrames = 0; fpsLast = nowMs; }
+            String fl = "FPS " + fpsValue;
+            p.setTextSize(8.5f * d);
+            p.setFakeBoldText(true);
+            float fhalf = p.measureText(fl) / 2f;
+            p.setFakeBoldText(false);
+            drawIridescent(c, fl, left + 5 * d + fhalf, top + 22 * d, 8.5f * d);
         }
 
         c.restore();
