@@ -448,7 +448,71 @@ public class MainActivity extends Activity {
 
     private static final String[] DRAWER_NAMES = {"Tela e CRT", "Painel, Bob e espada", "Bíblia", "Livros, vídeo e música", "Sistema e extras"};
 
-    private void put(LinearLayout box, int cat, int mine, View v) { if (cat == mine) box.addView(v); }
+    private static final String[][] EXPLAIN = {
+        {"crt ligado", "Liga ou desliga o filtro de tela estilo TV de tubo (linhas, curvatura e brilho). Desligado, a sua tela fica normal."},
+        {"música do app", "Liga a música que toca só dentro deste app (no painel). Não mexe nos seus outros apps de música."},
+        {"bob e painel por cima", "Deixa o Bob e o painel sempre na frente dos outros apps (usa a permissão de sobrepor a outros apps). Desligado, eles só aparecem com o app aberto."},
+        {"modo desempenho", "Mantém a tela e o processador acordados para as animações ficarem mais suaves. Gasta mais bateria e esquenta mais."},
+        {"modo gelado", "Para as animações e baixa o brilho para o celular esquentar menos e gastar menos bateria."},
+        {"biblioteca de livros", "Abre a estante de leitura: PDFs e mangás em CBZ, abas de Livros e Pastas, zoom com os dedos, modo mangá (lê da direita para a esquerda) e memória da página."},
+        {"dublagem da bíblia", "Coloca a dublagem em áudio. Escolha um ZIP (copia os MP3 para o app) ou uma pasta (usa onde eles já estão). O app reconhece pelo número na frente do nome (0001 a 1189) e não altera os seus arquivos."},
+        {"cores das falas", "Escolhe a cor de quem fala no texto da Bíblia: Jesus, Deus, profetas, discípulos e outras pessoas, com 68 cores."},
+        {"colorir os nomes", "Pinta no texto os nomes Elohim, Yahuah, Yahusha, profetas e discípulos com a cor de cada um."},
+        {"colorir as falas", "Dá uma cor às falas das outras pessoas (as que não são de Deus, Jesus, profetas ou discípulos)."},
+        {"botões da gaveta", "Escolhe quais botões ficam dentro da gaveta do painel."},
+        {"tv de vídeo", "Abre a TV Philco para tocar seus vídeos, com lista de vídeos e de pastas."},
+        {"analisador de espectro", "Mostra as barrinhas que dançam com a música. Pede permissão de áudio e gasta um pouco mais de bateria."},
+        {"sons do painel", "Liga os sons de clique e dos efeitos dos botões do painel."},
+        {"ler um capítulo", "De tempos em tempos (e a cada 50 patos mortos) o app abre a Bíblia no próximo capítulo e toca a dublagem, sempre em ordem de Gênesis a Apocalipse."},
+        {"intervalo base", "Tempo entre as leituras automáticas. O primeiro intervalo é o valor escolhido, depois 2x, 3x e 4x (padrão: 30 min, 1 h, 1 h 30 e 2 h) e fica em 4x."},
+        {"painel fecha sozinho", "Fecha o painel principal depois de 10 segundos sem uso. Desligado, ele fica aberto até você fechar."},
+        {"espada solta", "Depois de 2 minutos parado, a espada sai do painel e caça os patos na tela. Desligado, ela fica parada no painel."},
+        {"brilho nunca autom", "Impede que o brilho automático do celular mude o brilho que você escolheu."},
+        {"cobrir a barra", "Estende o filtro também por cima da barra de navegação de baixo. Precisa do serviço de acessibilidade ligado."},
+        {"controle de brilho", "Pede a permissão para o app mudar o brilho da tela, usada nos controles de brilho do painel."},
+        {"pasta de músicas", "Escolhe a pasta de onde o painel toca as músicas."},
+        {"cidade do clima", "Escolhe a cidade da temperatura mostrada no painel."},
+        {"limpar a ram", "Libera memória fechando apps em segundo plano. Pode fechar algo que você ainda queria aberto."},
+        {"parar todos", "Força a parada de todos os apps em segundo plano (usa a acessibilidade). Use com cuidado: apps podem perder o que não foi salvo."},
+        {"esconder a notificação", "Esconde a notificação fixa do app. O Android pode exigir que ela exista para o app continuar funcionando em segundo plano."},
+        {"registro de mudanças", "Mostra a versão instalada e tudo o que mudou em cada versão."},
+    };
+
+    private static String firstText(View v) {
+        if (v instanceof TextView) return ((TextView) v).getText().toString();
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                String t = firstText(g.getChildAt(i));
+                if (!t.isEmpty()) return t;
+            }
+        }
+        return "";
+    }
+
+    /** Põe a opção na tela; se tiver explicação, ganha um ⚠️ ao lado que conta tudo o que ela faz. */
+    private void put(LinearLayout box, int cat, int mine, View v) {
+        if (cat != mine) return;
+        final String label = firstText(v);
+        String ex = null;
+        String low = label.toLowerCase(java.util.Locale.ROOT);
+        for (String[] e : EXPLAIN) if (low.contains(e[0])) { ex = e[1]; break; }
+        if (ex == null) { box.addView(v); return; }
+        final String text = ex;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView w = new TextView(this);
+        w.setText("⚠️");
+        w.setTextSize(22);
+        int pd = Math.round(8 * dens);
+        w.setPadding(pd, pd, pd, pd);
+        w.setOnClickListener(x -> new AlertDialog.Builder(this).setTitle("O que faz").setMessage(label + "\n\n" + text)
+                .setPositiveButton("Entendi", null).show());
+        row.addView(w);
+        box.addView(row);
+    }
 
     /** Tela das gavetas: cada gaveta do gaveteiro abre um grupo de opções. */
     private void showDrawers() {
@@ -546,7 +610,7 @@ public class MainActivity extends Activity {
             if (on) ed.putBoolean("perf_on", false);
             ed.apply();
         }));
-        put(box, cat, 3, dialogButton("Biblioteca de livros (PDF)", v -> startActivity(new Intent(this, BookActivity.class))));
+        put(box, cat, 3, dialogButton("Biblioteca de livros (PDF e mangá CBZ)", v -> startActivity(new Intent(this, BookActivity.class))));
         put(box, cat, 2, dialogButton("Dublagem da Bíblia (importar ZIP ou pasta)", v -> showVoiceDialog()));
         put(box, cat, 2, dialogButton("Cores das falas dos versículos", v -> showSpeechColors()));
         put(box, cat, 2, switchRow("Colorir os nomes (Elohim, Yahuah, Yahusha, profetas, discípulos)", sp.getBoolean("col_names", true), (b, on) -> sp.edit().putBoolean("col_names", on).apply()));

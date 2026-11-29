@@ -389,10 +389,14 @@ final class TvView extends FrameLayout {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeWidth(2.4f * u);
         p.setColor(listOn ? 0xFF7CFF8A : 0xFFFFFFFF);
-        for (int i = -1; i <= 1; i++) c.drawLine(rList.centerX() - 8 * u, rList.centerY() + i * 5 * u, rList.centerX() + 8 * u, rList.centerY() + i * 5 * u, p);
+        if (!Icons.draw(c, getContext(), "menu", rList.centerX(), rList.centerY(), 14 * u, false)) {
+            for (int i = -1; i <= 1; i++) c.drawLine(rList.centerX() - 8 * u, rList.centerY() + i * 5 * u, rList.centerX() + 8 * u, rList.centerY() + i * 5 * u, p);
+        }
         p.setColor(0xFFFFFFFF);
-        c.drawLine(rClose.centerX() - 7 * u, rClose.centerY() - 7 * u, rClose.centerX() + 7 * u, rClose.centerY() + 7 * u, p);
-        c.drawLine(rClose.centerX() + 7 * u, rClose.centerY() - 7 * u, rClose.centerX() - 7 * u, rClose.centerY() + 7 * u, p);
+        if (!Icons.draw(c, getContext(), "fechar", rClose.centerX(), rClose.centerY(), 14 * u, false)) {
+            c.drawLine(rClose.centerX() - 7 * u, rClose.centerY() - 7 * u, rClose.centerX() + 7 * u, rClose.centerY() + 7 * u, p);
+            c.drawLine(rClose.centerX() + 7 * u, rClose.centerY() - 7 * u, rClose.centerX() - 7 * u, rClose.centerY() + 7 * u, p);
+        }
         // barra de progresso
         long pos = 0, dur = 0;
         try {
@@ -418,18 +422,24 @@ final class TvView extends FrameLayout {
         p.setColor(0xFFFFFFFF);
         boolean playing = false;
         try { playing = mp != null && prepared && mp.isPlaying(); } catch (IllegalStateException ignored) { /* carregando */ }
-        if (playing) { // pausar
-            r.set(rPlay.centerX() - 8 * u, rPlay.centerY() - 10 * u, rPlay.centerX() - 2.5f * u, rPlay.centerY() + 10 * u);
-            c.drawRect(r, p);
-            r.set(rPlay.centerX() + 2.5f * u, rPlay.centerY() - 10 * u, rPlay.centerX() + 8 * u, rPlay.centerY() + 10 * u);
-            c.drawRect(r, p);
-        } else {
-            triangle(c, rPlay.centerX() + 2 * u, rPlay.centerY(), 11 * u, true);
+        if (!Icons.draw(c, getContext(), playing ? "pause" : "play", rPlay.centerX(), rPlay.centerY(), 20 * u, false)) {
+            if (playing) { // pausar
+                r.set(rPlay.centerX() - 8 * u, rPlay.centerY() - 10 * u, rPlay.centerX() - 2.5f * u, rPlay.centerY() + 10 * u);
+                c.drawRect(r, p);
+                r.set(rPlay.centerX() + 2.5f * u, rPlay.centerY() - 10 * u, rPlay.centerX() + 8 * u, rPlay.centerY() + 10 * u);
+                c.drawRect(r, p);
+            } else {
+                triangle(c, rPlay.centerX() + 2 * u, rPlay.centerY(), 11 * u, true);
+            }
         }
-        triangle(c, rPrev.centerX() + 3 * u, rPrev.centerY(), 8 * u, false);
-        c.drawRect(rPrev.centerX() - 9 * u, rPrev.centerY() - 8 * u, rPrev.centerX() - 6 * u, rPrev.centerY() + 8 * u, p);
-        triangle(c, rNext.centerX() - 3 * u, rNext.centerY(), 8 * u, true);
-        c.drawRect(rNext.centerX() + 6 * u, rNext.centerY() - 8 * u, rNext.centerX() + 9 * u, rNext.centerY() + 8 * u, p);
+        if (!Icons.draw(c, getContext(), "anterior", rPrev.centerX(), rPrev.centerY(), 16 * u, false)) {
+            triangle(c, rPrev.centerX() + 3 * u, rPrev.centerY(), 8 * u, false);
+            c.drawRect(rPrev.centerX() - 9 * u, rPrev.centerY() - 8 * u, rPrev.centerX() - 6 * u, rPrev.centerY() + 8 * u, p);
+        }
+        if (!Icons.draw(c, getContext(), "proximo", rNext.centerX(), rNext.centerY(), 16 * u, false)) {
+            triangle(c, rNext.centerX() - 3 * u, rNext.centerY(), 8 * u, true);
+            c.drawRect(rNext.centerX() + 6 * u, rNext.centerY() - 8 * u, rNext.centerX() + 9 * u, rNext.centerY() + 8 * u, p);
+        }
         // embaralhar: duas setas cruzadas
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2.2f * u);
@@ -442,6 +452,7 @@ final class TvView extends FrameLayout {
         // tela cheia: quatro cantinhos
         p.setColor(0xFFFFFFFF);
         float ax = rAspect.centerX(), ay = rAspect.centerY(), q = 8 * u, k = 4.5f * u;
+        if (Icons.draw(c, getContext(), "expandir", ax, ay, 16 * u, false)) { c.restore(); return; }
         c.drawLine(ax - q, ay - q + k, ax - q, ay - q, p); c.drawLine(ax - q, ay - q, ax - q + k, ay - q, p);
         c.drawLine(ax + q - k, ay - q, ax + q, ay - q, p); c.drawLine(ax + q, ay - q, ax + q, ay - q + k, p);
         c.drawLine(ax - q, ay + q - k, ax - q, ay + q, p); c.drawLine(ax - q, ay + q, ax - q + k, ay + q, p);

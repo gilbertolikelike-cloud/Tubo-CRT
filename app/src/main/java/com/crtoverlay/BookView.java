@@ -2,6 +2,7 @@ package com.crtoverlay;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
@@ -63,7 +64,9 @@ final class BookView extends View {
             1f, 0f, 0f, 0f, 0f, 0f, 0.95f, 0f, 0f, 0f, 0f, 0f, 0.82f, 0f, 0f, 0f, 0f, 0f, 1f, 0f}));
     private final ColorMatrixColorFilter nightFilter = new ColorMatrixColorFilter(new ColorMatrix(new float[]{
             -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f}));
-    private PdfRenderer renderer;
+    private Source source;                 // de onde vêm as páginas: PDF ou CBZ (zip de imagens)
+    private boolean manga;                 // modo mangá: lê da direita para a esquerda
+    private final RectF fitR = new RectF();
     private ParcelFileDescriptor pfd;
     private Listener listener;
     private volatile boolean opened;
@@ -102,17 +105,16 @@ final class BookView extends View {
         two = c.getResources().getDisplayMetrics().widthPixels > c.getResources().getDisplayMetrics().heightPixels; // paisagem: duas páginas
     }
 
-    void open(final ParcelFileDescriptor file, final int startLeft, Listener l) {
+    void open(final ParcelFileDescriptor file, final int startLeft, final boolean zip, Listener l) {
         listener = l;
         left = startLeft;
         run(-5, () -> {
             try {
-                PdfRenderer r = new PdfRenderer(file);
-                int n = r.getPageCount();
-                PdfRenderer.Page p0 = r.openPage(0);
-                float asp = p0.getWidth() / (float) p0.getHeight();
-                p0.close();
-                renderer = r;
+                Source src = zip ? new ZipSource(file) : new PdfSource(file);
+                final int n = src.count();
+                if (n <= 0) throw new java.io.IOException("sem páginas");
+                final float asp = src.aspect();
+                source = src;
                 pfd = file;
                 main.post(() -> {
                     pageCount = n;
@@ -124,15 +126,150 @@ final class BookView extends View {
                     invalidate();
                 });
             } catch (Exception e) {
-                main.post(() -> { if (listener != null) listener.onError("Não consegui abrir esse PDF"); });
+                main.post(() -> { if (listener != null) listener.onError(zip ? "Não consegui abrir esse CBZ (precisa ter imagens)" : "Não consegui abrir esse PDF"); });
             }
         });
+    }
+
+    boolean isManga() { return manga; }
+
+    void setManga(boolean m) {
+        manga = m;
+        invalidate();
+    }
+
+    /** Botão/gesto para a ESQUERDA da tela: no mangá (direita para esquerda) isso avança. */
+    void goLeft() { if (manga) next(); else prev(); }
+
+    void goRight() { if (manga) prev(); else next(); }
+
+    // ---------- fontes de página ----------
+    private interface Source {
+        int count();
+        float aspect();
+        Bitmap render(int page, int width) throws Exception;
+        void close();
+    }
+
+    private static final class PdfSource implements Source {
+        final PdfRenderer r;
+        final int n;
+        final float asp;
+
+        PdfSource(ParcelFileDescriptor f) throws java.io.IOException {
+            r = new PdfRenderer(f);
+            n = r.getPageCount();
+            PdfRenderer.Page p0 = r.openPage(0);
+            asp = p0.getWidth() / (float) p0.getHeight();
+            p0.close();
+        }
+
+        @Override public int count() { return n; }
+
+        @Override public float aspect() { return asp; }
+
+        @Override public Bitmap render(int page, int width) {
+            PdfRenderer.Page pg = r.openPage(page);
+            try {
+                int hPx = Math.round(width * (float) pg.getHeight() / pg.getWidth());
+                Bitmap bm = Bitmap.createBitmap(width, hPx, Bitmap.Config.ARGB_8888);
+                bm.eraseColor(0xFFFFFFFF);
+                pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                return bm;
+            } finally {
+                pg.close();
+            }
+        }
+
+        @Override public void close() { r.close(); }
+    }
+
+    /** CBZ / ZIP com as páginas do mangá em imagens (jpg, png, webp), na ordem natural dos nomes (1, 2, 10...). */
+    private static final class ZipSource implements Source {
+        final java.util.zip.ZipFile zf;
+        final java.util.List<java.util.zip.ZipEntry> imgs = new java.util.ArrayList<>();
+        float asp = 0.7f;
+
+        ZipSource(ParcelFileDescriptor f) throws java.io.IOException {
+            zf = new java.util.zip.ZipFile(new java.io.File("/proc/self/fd/" + f.getFd()));
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                java.util.zip.ZipEntry e = en.nextElement();
+                String n = e.getName().toLowerCase(java.util.Locale.ROOT);
+                if (e.isDirectory() || n.contains("__macosx") || n.endsWith("thumbs.db")) continue;
+                if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp")) imgs.add(e);
+            }
+            java.util.Collections.sort(imgs, (x, y) -> natural(x.getName(), y.getName()));
+            if (!imgs.isEmpty()) {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                try (java.io.InputStream in = zf.getInputStream(imgs.get(0))) {
+                    BitmapFactory.decodeStream(in, null, o);
+                }
+                if (o.outWidth > 0 && o.outHeight > 0) asp = o.outWidth / (float) o.outHeight;
+            }
+        }
+
+        static int natural(String a, String b) {
+            int i = 0, j = 0;
+            while (i < a.length() && j < b.length()) {
+                char x = a.charAt(i), y = b.charAt(j);
+                if (Character.isDigit(x) && Character.isDigit(y)) {
+                    int i2 = i, j2 = j;
+                    while (i2 < a.length() && Character.isDigit(a.charAt(i2))) i2++;
+                    while (j2 < b.length() && Character.isDigit(b.charAt(j2))) j2++;
+                    java.math.BigInteger na = new java.math.BigInteger(a.substring(i, i2)), nb = new java.math.BigInteger(b.substring(j, j2));
+                    int c = na.compareTo(nb);
+                    if (c != 0) return c;
+                    i = i2;
+                    j = j2;
+                } else {
+                    int c = Character.toLowerCase(x) - Character.toLowerCase(y);
+                    if (c != 0) return c;
+                    i++;
+                    j++;
+                }
+            }
+            return (a.length() - i) - (b.length() - j);
+        }
+
+        @Override public int count() { return imgs.size(); }
+
+        @Override public float aspect() { return asp; }
+
+        @Override public Bitmap render(int page, int width) throws java.io.IOException {
+            java.util.zip.ZipEntry e = imgs.get(page);
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (java.io.InputStream in = zf.getInputStream(e)) {
+                BitmapFactory.decodeStream(in, null, o);
+            }
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= width) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            Bitmap b;
+            try (java.io.InputStream in = zf.getInputStream(e)) {
+                b = BitmapFactory.decodeStream(in, null, o);
+            }
+            if (b == null) throw new java.io.IOException("imagem inválida");
+            if (b.getWidth() != width) {
+                Bitmap sc = Bitmap.createScaledBitmap(b, width, Math.max(1, Math.round(width * (float) b.getHeight() / b.getWidth())), true);
+                if (sc != b) b.recycle();
+                b = sc;
+            }
+            return b;
+        }
+
+        @Override public void close() {
+            try { zf.close(); } catch (java.io.IOException ignored) { /* já fechado */ }
+        }
     }
 
     void close() {
         run(1000, () -> {
             try {
-                if (renderer != null) renderer.close();
+                if (source != null) source.close();
                 if (pfd != null) pfd.close();
             } catch (Exception ignored) {
                 // já fechado
@@ -172,6 +309,13 @@ final class BookView extends View {
     }
 
     private void startFlip(int dir) {
+        if (manga) {
+            left = fix(left + (two ? 2 : 1) * dir);
+            notifyInfo();
+            prefetch();
+            invalidate();
+            return;
+        }
         flipDir = dir;
         flipStart = SystemClock.uptimeMillis();
         flipP = 0f;
@@ -255,21 +399,13 @@ final class BookView extends View {
 
     private void request(final int page, final int width) {
         final String key = page + "@" + width;
-        if (renderer == null && !opened) return;
+        if (source == null && !opened) return;
         if (!pending.add(key)) return;
         final boolean visible = page >= left && page <= left + 1;
         run((visible ? 0 : 4) + (width <= 500 ? 0 : 1), () -> {
             Bitmap bm = null;
             try {
-                PdfRenderer.Page pg = renderer.openPage(page);
-                try {
-                    int hPx = Math.round(width * (float) pg.getHeight() / pg.getWidth());
-                    bm = Bitmap.createBitmap(width, hPx, Bitmap.Config.ARGB_8888);
-                    bm.eraseColor(0xFFFFFFFF);
-                    pg.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                } finally {
-                    pg.close();
-                }
+                bm = source.render(page, width);
             } catch (Exception | OutOfMemoryError e) {
                 bm = null;
             }
@@ -303,7 +439,14 @@ final class BookView extends View {
         Bitmap b = bitmapFor(page, Math.max(rect.width(), 40f));
         if (b == null) return;
         bmpPaint.setColorFilter(theme == 1 ? paperFilter : theme == 2 ? nightFilter : null);
-        c.drawBitmap(b, null, rect, bmpPaint);
+        float ba = b.getWidth() / (float) b.getHeight(), ra = rect.width() / rect.height();
+        if (Math.abs(ba - ra) > 0.02f) {
+            float nw = ba > ra ? rect.width() : rect.height() * ba, nh = ba > ra ? rect.width() / ba : rect.height();
+            fitR.set(rect.centerX() - nw / 2f, rect.centerY() - nh / 2f, rect.centerX() + nw / 2f, rect.centerY() + nh / 2f);
+            c.drawBitmap(b, null, fitR, bmpPaint);
+        } else {
+            c.drawBitmap(b, null, rect, bmpPaint);
+        }
         bmpPaint.setColorFilter(null);
     }
 
@@ -346,8 +489,10 @@ final class BookView extends View {
             rl.set(cx - pageW, top, cx, top + pageH);
             rr.set(cx, top, cx + pageW, top + pageH);
             if (flipP < 0f) {
-                drawPage(c, left, rl);
-                drawPage(c, left + 1, rr);
+                int pl = left, pr = left + 1;
+                if (manga) { pr = left < 0 ? left + 1 : left; pl = left < 0 ? -1 : left + 1; }   // capa e 1ª página à direita
+                drawPage(c, pl, rl);
+                drawPage(c, pr, rr);
             } else {
                 drawFlipTwo(c, pageW, top, pageH, cx);
             }
@@ -468,7 +613,7 @@ final class BookView extends View {
                     invalidate();
                 } else if (!flipped && Math.abs(e.getX() - downX) > 90 * dens) { // arrastar vira a página
                     flipped = true;
-                    if (e.getX() < downX) next(); else prev();
+                    if (e.getX() < downX) goRight(); else goLeft();   // no mangá arrastar para a direita avança
                 }
                 return true;
             }
@@ -476,8 +621,8 @@ final class BookView extends View {
                 if (!dragged && opened) {
                     float x = e.getX() / Math.max(1f, getWidth());
                     if (zoom > 1.01f || (x >= 0.33f && x <= 0.67f)) { if (listener != null) listener.onTapCenter(); }
-                    else if (x < 0.33f) prev();
-                    else next();
+                    else if (x < 0.33f) goLeft();
+                    else goRight();
                 }
                 return true;
             default:

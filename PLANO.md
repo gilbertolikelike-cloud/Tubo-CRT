@@ -213,3 +213,15 @@ Tudo que ele mandou está em `referencias/` (gifs, folhas de sprites, os 2 model
 
 ## Atualização 18 (versionCode 23)
 - Vídeo do Gilberto (27/11, leitor de PDF): ao dar zoom com os dedos a página ficava PRETA por instantes. Causa: a cada quadro da pinça o app pedia uma largura nova de render, enchia o cache e expulsava a versão boa. Correção: larguras fixas (500/900/1400/1900/2400), mostra sempre a versão mais parecida que já existe, não pede página pesada durante a pinça (pede ao soltar), limite 1900 em duas páginas e 2400 em uma, cache 80 MB.
+
+## Atualização 19 (versionCode 24) — modo mangá + ⚠️ + TV
+- MODO MANGÁ no leitor: lê da direita para a esquerda (1ª página/capa à direita, setas e toques/arrastos invertidos, troca de página direto sem a folha virando), memória por livro (manga_<chave>), botão "Mangá ✓" na barra. Aceita CBZ/ZIP com imagens jpg/png/webp na ordem natural dos nomes (1, 2, 10); CBZ já abre no modo mangá. Imagens de tamanhos diferentes (páginas duplas) não esticam. Fontes de página: PdfSource e ZipSource (ZipFile via /proc/self/fd; se falhar usa a cópia temporária que já existia).
+- Estante: "+ Adicionar PDFs / mangás (CBZ)" (seletor aceita qualquer arquivo, filtra por .pdf/.cbz/.zip); abas Livros/Pastas também listam CBZ.
+- NÃO tem: CBR (RAR), modo vertical contínuo (webtoon), pasta de imagens solta.
+- Opções: ⚠️ ao lado de cada opção explicando tudo o que ela faz (tabela EXPLAIN em MainActivity).
+- TV (TvView): menu, fechar, tocar/pausar, anterior, próximo e tela cheia com os desenhos do Gilberto (embaralhar continua desenhado por código).
+
+## PENDÊNCIAS (estado em 28/11)
+FEITO nesta rodada: ⚠️ por opção, desenhos na TV, modo mangá.
+AINDA NÃO FEITO: lupa de tela (MediaProjection), GIF Studio, duelo da noite (coroa, roleta, fúria), efeitos/HDR (20 quadrados), capas de música e PDF por internet, painel 4 (lista de músicas/PDFs com capas), temperatura do celular e contador de FPS, tamanho mínimo/máximo da letra, voz para ler PDF, modos do Clicker (alvo único, multi alvos, OCR), olho de peixe na TV, mecânicas do jogo dos patos (vida, corações, chefe aos 100, Renascer), explicações dos versículos, módulos do theWord, medalhas OURO/RGB (regra de ganhar), remover GIFs/músicas com direitos autorais para a versão pública.
+Voz para PDF (resposta dada ao Gilberto): o modelo RVC (.pth + .index) NÃO roda dentro do app (precisa de PyTorch, GPU/CPU forte e de uma fala-base para converter). Caminho viável: gerar os áudios no computador/Colab e importar como a dublagem; ou usar a voz de leitura do próprio Android (TTS) para ler o PDF em voz alta.

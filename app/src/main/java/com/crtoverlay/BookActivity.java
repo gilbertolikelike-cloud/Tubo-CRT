@@ -39,6 +39,7 @@ public class BookActivity extends Activity implements BookView.Listener {
     private static final int[] SPINES = {0xFF8E2A1E, 0xFF1E4F8E, 0xFF2E6B34, 0xFF7A5A12, 0xFF5B2A7A, 0xFF1E6F6F};
 
     private static final class Entry {
+        boolean zip;                                   // CBZ/ZIP (mangá em imagens) em vez de PDF
         String name;
         Uri uri;
         String tree; // pasta de onde veio (null = PDF avulso)
@@ -112,8 +113,8 @@ public class BookActivity extends Activity implements BookView.Listener {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(10), 0, dp(10));
-        Button addFiles = btn("+ Adicionar PDFs", v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE)
+        Button addFiles = btn("+ Adicionar PDFs / mangás (CBZ)", v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             startActivityForResult(i, REQ_FILES);
@@ -156,7 +157,7 @@ public class BookActivity extends Activity implements BookView.Listener {
             for (String u : lines("pdf_items")) {
                 Entry e = new Entry();
                 e.uri = Uri.parse(u);
-                e.name = displayName(e.uri);
+                String rawN = displayName(e.uri); e.name = stripExt(rawN); e.zip = zipName(rawN);
                 all.add(e);
             }
             for (String t : lines("pdf_folders")) collect(Uri.parse(t), t, DocumentsContract.getTreeDocumentId(Uri.parse(t)), all, 0);
@@ -245,7 +246,7 @@ public class BookActivity extends Activity implements BookView.Listener {
                     FRow r = new FRow();
                     Entry e = new Entry();
                     e.uri = Uri.parse(u);
-                    e.name = displayName(e.uri);
+                    String rawN = displayName(e.uri); e.name = stripExt(rawN); e.zip = zipName(rawN);
                     r.entry = e;
                     r.name = e.name;
                     rows.add(r);
@@ -265,10 +266,11 @@ public class BookActivity extends Activity implements BookView.Listener {
                             r.name = name == null ? "pasta" : name;
                             r.count = childCount(tu, id);
                             rows.add(r);
-                        } else if ("application/pdf".equals(mime) || (name != null && name.toLowerCase(Locale.ROOT).endsWith(".pdf"))) {
+                        } else if (isBookFile(mime, name)) {
                             Entry e = new Entry();
                             e.uri = DocumentsContract.buildDocumentUriUsingTree(tu, id);
-                            e.name = name == null ? "livro" : (name.toLowerCase(Locale.ROOT).endsWith(".pdf") ? name.substring(0, name.length() - 4) : name);
+                            e.name = name == null ? "livro" : stripExt(name);
+                    e.zip = zipName(name);
                             e.tree = tree;
                             r.entry = e;
                             r.name = e.name;
@@ -383,10 +385,11 @@ public class BookActivity extends Activity implements BookView.Listener {
                 String id = c.getString(0), name = c.getString(1), mime = c.getString(2);
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                     if (depth < 2) collect(tree, treeStr, id, out, depth + 1);
-                } else if ("application/pdf".equals(mime) || (name != null && name.toLowerCase(Locale.ROOT).endsWith(".pdf"))) {
+                } else if (isBookFile(mime, name)) {
                     Entry e = new Entry();
                     e.uri = DocumentsContract.buildDocumentUriUsingTree(tree, id);
-                    e.name = name == null ? "livro" : (name.toLowerCase(Locale.ROOT).endsWith(".pdf") ? name.substring(0, name.length() - 4) : name);
+                    e.name = name == null ? "livro" : stripExt(name);
+                    e.zip = zipName(name);
                     e.tree = treeStr;
                     out.add(e);
                 }
@@ -396,11 +399,30 @@ public class BookActivity extends Activity implements BookView.Listener {
         }
     }
 
+    private static boolean zipName(String n) {
+        if (n == null) return false;
+        String l = n.toLowerCase(Locale.ROOT);
+        return l.endsWith(".cbz") || l.endsWith(".zip");
+    }
+
+    private static boolean isBookFile(String mime, String n) {
+        if ("application/pdf".equals(mime)) return true;
+        if (n == null) return false;
+        String l = n.toLowerCase(Locale.ROOT);
+        return l.endsWith(".pdf") || zipName(n);
+    }
+
+    private static String stripExt(String n) {
+        String l = n.toLowerCase(Locale.ROOT);
+        for (String ext : new String[]{".pdf", ".cbz", ".zip"}) if (l.endsWith(ext)) return n.substring(0, n.length() - ext.length());
+        return n;
+    }
+
     private String displayName(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (c != null && c.moveToFirst()) {
                 String n = c.getString(0);
-                return n.toLowerCase(Locale.ROOT).endsWith(".pdf") ? n.substring(0, n.length() - 4) : n;
+                return n;
             }
         } catch (RuntimeException ignored) {
             // sem nome: usa o fim do endereço
@@ -512,6 +534,7 @@ public class BookActivity extends Activity implements BookView.Listener {
         if (book != null) readerView.removeView(book);
         readerView.removeAllViews();
         book = new BookView(this);
+        book.setManga(sp.getBoolean("manga_" + currentKey, e.zip));   // CBZ já abre no modo mangá
         readerView.addView(book, new LinearLayout.LayoutParams(-1, 0, 1f));
         buildBar();
         readerView.addView(bar, new LinearLayout.LayoutParams(-1, -2));
@@ -519,7 +542,7 @@ public class BookActivity extends Activity implements BookView.Listener {
         readerView.setVisibility(View.VISIBLE);
         try {
             ParcelFileDescriptor f = getContentResolver().openFileDescriptor(e.uri, "r");
-            book.open(f, sp.getInt("pdf_page_" + currentKey, -1), this);
+            book.open(f, sp.getInt("pdf_page_" + currentKey, -1), e.zip, this);
         } catch (Exception ex) {
             onError("Não consegui abrir esse PDF");
         }
@@ -545,7 +568,7 @@ public class BookActivity extends Activity implements BookView.Listener {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(0xFF1A0F08);
         bar.setPadding(dp(8), dp(6), dp(8), dp(6));
-        bar.addView(ibtn("anterior", "◀", v -> book.prev()));
+        bar.addView(ibtn("anterior", "◀", v -> book.goLeft()));
         info = new TextView(this);
         info.setTextSize(17);
         info.setTextColor(0xFFFFFFFF);
@@ -553,11 +576,19 @@ public class BookActivity extends Activity implements BookView.Listener {
         info.setTypeface(null, android.graphics.Typeface.BOLD);
         info.setOnClickListener(v -> askPage());
         bar.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bar.addView(ibtn("proximo", "▶", v -> book.next()));
+        bar.addView(ibtn("proximo", "▶", v -> book.goRight()));
         bar.addView(ibtn("fonte_menos", "A−", v -> book.zoomBy(0.8f)));
         bar.addView(ibtn("fonte_mais", "A+", v -> book.zoomBy(1.25f)));
         bar.addView(ibtn("paginas", "1⇄2", v -> book.toggleTwo()));
         bar.addView(ibtn("lupa", "Zoom", v -> book.zoomCycle()));
+        final Button mangaBtn = btn(book.isManga() ? "Mangá ✓" : "Mangá", null);
+        mangaBtn.setOnClickListener(v -> {                    // lê da direita para a esquerda
+            boolean m = !book.isManga();
+            book.setManga(m);
+            sp.edit().putBoolean("manga_" + currentKey, m).apply();
+            mangaBtn.setText(m ? "Mangá ✓" : "Mangá");
+        });
+        bar.addView(mangaBtn);
         bar.addView(ibtn("opcoes", "Cor", v -> book.cycleTheme()));
         bar.addView(ibtn("estante", "Estante", v -> closeBook()));
     }
@@ -633,7 +664,7 @@ public class BookActivity extends Activity implements BookView.Listener {
                     while (in != null && (n = in.read(buf)) > 0) out.write(buf, 0, n);
                 }
                 final ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
-                main.post(() -> { if (book != null) book.open(pfd, sp.getInt("pdf_page_" + currentKey, -1), BookActivity.this); });
+                main.post(() -> { if (book != null) book.open(pfd, sp.getInt("pdf_page_" + currentKey, -1), current != null && current.zip, BookActivity.this); });
             } catch (Exception ex) {
                 main.post(() -> Toast.makeText(BookActivity.this, "Não consegui abrir esse PDF", Toast.LENGTH_LONG).show());
             }
