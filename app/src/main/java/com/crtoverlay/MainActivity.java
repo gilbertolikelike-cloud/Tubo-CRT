@@ -157,9 +157,10 @@ public class MainActivity extends Activity {
             getIntent().removeExtra("ask_audio");
             askAudio();
         } else if (!sp.getBoolean("audio_asked", false)) {        // na primeira vez, já pergunta
-            sp.edit().putBoolean("audio_asked", true).apply();
+            sp.edit().putBoolean("audio_asked", true).putBoolean("wisdom_skip_once", true).apply();
             askAudio();
         }
+        if (sp.getBoolean("audio_asked", false) && !getIntent().getBooleanExtra("ask_audio", false)) wisdomCheck();   // não mistura com o pedido de áudio
         refresh();
         if (introDone) startBackground();
         startMusic(); // só depois da abertura
@@ -382,6 +383,31 @@ public class MainActivity extends Activity {
         return OverlayService.running ? "Desligar CRT" : "Ligar CRT";
     }
 
+    private void wisdomCheck() {
+        if (sp.getBoolean("wisdom_skip_once", false)) {         // acabou de pedir o áudio: espera a próxima vez
+            sp.edit().putBoolean("wisdom_skip_once", false).apply();
+            return;
+        }
+        if (Wisdom.allFiles(this)) {
+            if (Wisdom.ensure(this)) Toast.makeText(this, "Pasta da Sabedoria criada em " + Wisdom.dir().getAbsolutePath(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!sp.getBoolean("wisdom_asked", false)) {
+            sp.edit().putBoolean("wisdom_asked", true).apply();
+            showWisdomDialog();
+        }
+    }
+
+    private void showWisdomDialog() {
+        new AlertDialog.Builder(this).setTitle("Pasta da Sabedoria")
+                .setMessage("Quer que o app crie a \"Pasta da Sabedoria\" na memória interna do aparelho?\n\n"
+                        + "É lá que você guarda seus livros (PDF, EPUB, mangá) e pode criar outras pastas dentro dela. "
+                        + "Para criar uma pasta na raiz da memória, o Android pede a permissão \"acesso a todos os arquivos\". "
+                        + "O app só mexe nessa pasta.")
+                .setPositiveButton("Permitir e criar", (d, w) -> Wisdom.ask(this))
+                .setNegativeButton("Depois", null).show();
+    }
+
     private void refresh() {
         for (Map.Entry<String, Button> e : buttons.entrySet()) e.getValue().setText(actionText(e.getKey()));
     }
@@ -475,6 +501,7 @@ public class MainActivity extends Activity {
         {"limpar a ram", "Libera memória fechando apps em segundo plano. Pode fechar algo que você ainda queria aberto."},
         {"parar todos", "Força a parada de todos os apps em segundo plano (usa a acessibilidade). Use com cuidado: apps podem perder o que não foi salvo."},
         {"esconder a notificação", "Esconde a notificação fixa do app. O Android pode exigir que ela exista para o app continuar funcionando em segundo plano."},
+        {"pasta da sabedoria", "Cria a Pasta da Sabedoria na memória interna (/storage/emulated/0). É onde ficam seus livros PDF, EPUB e mangá, e você pode criar outras pastas dentro dela. Precisa da permissão acesso a todos os arquivos."},
         {"temperatura do celular", "Mostra a temperatura da bateria agora. Toque para atualizar. Acima de uns 40 °C vale ligar o Modo gelado."},
         {"mostrar fps", "Mostra no céu do painel quantos quadros por segundo o painel está desenhando. Serve para ver se o app está fluindo bem."},
         {"registro de mudanças", "Mostra a versão instalada e tudo o que mudou em cada versão."},
@@ -643,6 +670,10 @@ public class MainActivity extends Activity {
         put(box, cat, 4, dialogButton("Limpar a RAM agora", v -> cleanRam()));
         put(box, cat, 4, dialogButton("Parar todos os apps (força parada)", v -> confirmForceStopAll()));
         put(box, cat, 4, dialogButton("Esconder a notificação (abre as configurações)", v -> openNotificationSettings()));
+        put(box, cat, 3, dialogButton("Pasta da Sabedoria: " + (Wisdom.allFiles(this) ? (Wisdom.dir().exists() ? "criada ✓ (toque para recriar)" : "permitida, toque para criar") : "toque para permitir e criar"), v -> {
+            if (Wisdom.allFiles(this)) { Wisdom.ensure(this); Toast.makeText(this, "Pasta: " + Wisdom.dir().getAbsolutePath(), Toast.LENGTH_LONG).show(); showOptions(3); }
+            else showWisdomDialog();
+        }));
         float tc = Heat.batteryTemp(this);
         put(box, cat, 4, dialogButton("Temperatura do celular: " + (Float.isNaN(tc) ? "indisponível" : Math.round(tc) + " °C") + " (toque para atualizar)", v -> showOptions(4)));
         put(box, cat, 4, switchRow("Mostrar FPS no painel", sp.getBoolean("show_fps", false), (b, on) -> sp.edit().putBoolean("show_fps", on).apply()));

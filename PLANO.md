@@ -243,3 +243,7 @@ Voz para PDF (resposta dada ao Gilberto): o modelo RVC (.pth + .index) NÃO roda
 - PASTA DA SABEDORIA: /storage/emulated/0/Pasta da Sabedoria, criada pelo app depois da permissão "acesso a todos os arquivos" (botão 🔓 na estante; Android 9/10 pede a permissão de armazenamento normal). Aparece sempre como 1ª pasta da aba Pastas com o ÍCONE DA TV CRT; dentro dela dá para criar subpastas ("➕ Nova pasta aqui") e todos os livros dela aparecem na aba Livros. Livros dessa pasta não são removidos pelo app (são arquivos de verdade).
 - Limite técnico: o ícone da pasta em OUTROS apps (ZArchiver, Arquivos) é escolhido por eles; o app só mostra a TV dentro dele.
 - NÃO tem ainda: MOBI/AZW3 (Kindle), FB2, DJVU, CBR (RAR).
+
+## Atualização 23 (versionCode 28)
+- Formatos: o Gilberto confirmou que só precisa de PDF e EPUB (CBZ do mangá continua; TXT/HTML ficam de brinde). Não fazer MOBI/FB2/DJVU/CBR.
+- Pasta da Sabedoria não aparecia na memória interna (print do ZArchiver, raiz sem ela): ela só era criada depois da permissão "acesso a todos os arquivos" e de abrir a estante. Agora o app PERGUNTA LOGO ao abrir (uma vez, depois do pedido de áudio) com explicação, cria a pasta assim que a permissão volta (MainActivity.wisdomCheck / BookActivity.onResume) e há um botão em Opções > Livros, vídeo e música > "Pasta da Sabedoria". Ajudante: Wisdom.java.

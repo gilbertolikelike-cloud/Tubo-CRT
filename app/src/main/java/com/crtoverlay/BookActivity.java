@@ -59,10 +59,7 @@ public class BookActivity extends Activity implements BookView.Listener {
     private static final String SAB = "__sab__";
 
     // ---------- Pasta da Sabedoria (memória interna) ----------
-    private boolean allFiles() {
-        if (android.os.Build.VERSION.SDK_INT >= 30) return android.os.Environment.isExternalStorageManager();
-        return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
-    }
+    private boolean allFiles() { return Wisdom.allFiles(this); }
 
     private java.io.File wisdomDir() { return new java.io.File(android.os.Environment.getExternalStorageDirectory(), "Pasta da Sabedoria"); }
 
