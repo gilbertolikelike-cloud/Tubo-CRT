@@ -107,7 +107,7 @@ public class BookActivity extends Activity implements BookView.Listener {
                     String n = et.getText().toString().trim().replace("/", "-");
                     if (n.isEmpty()) return;
                     java.io.File nf = new java.io.File(parentPath, n);
-                    if (!nf.exists() && !nf.mkdirs()) Toast.makeText(this, "Não consegui criar a pasta.", Toast.LENGTH_LONG).show();
+                    if (!nf.exists() && !nf.mkdirs()) Toast.makeText(this, "Não consegui criar a pasta. " + Wisdom.diagnose(this), Toast.LENGTH_LONG).show();
                     loadFolders();
                 }).setNegativeButton("Cancelar", null).show();
     }
@@ -298,7 +298,7 @@ public class BookActivity extends Activity implements BookView.Listener {
                     r.tv = true;
                     r.tree = SAB;
                     r.docId = w.getAbsolutePath();
-                    r.name = "Pasta da Sabedoria";
+                    r.name = w.exists() ? "Pasta da Sabedoria" : "Pasta da Sabedoria (ainda não criada)";
                     String[] kids = w.list();
                     r.count = kids == null ? 0 : kids.length;
                     rows.add(r);

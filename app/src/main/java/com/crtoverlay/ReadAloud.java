@@ -71,7 +71,7 @@ final class ReadAloud {
             tts = new TextToSpeech(ctx, st -> main.post(() -> {
                 ttsReady = st == TextToSpeech.SUCCESS;
                 if (!running) return;
-                if (!ttsReady) { finish("Este aparelho não tem voz de leitura instalada."); return; }
+                if (!ttsReady) { finish("Este aparelho não tem voz de leitura instalada. A voz do app (Piper) vai resolver isso."); return; }
                 setup();
                 readPage();
             }));

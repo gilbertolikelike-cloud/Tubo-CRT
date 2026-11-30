@@ -29,6 +29,20 @@ final class Wisdom {
         return !f.exists() && f.mkdirs();
     }
 
+    /** Texto curto com o estado, para a mensagem de erro dizer POR QUE não deu (Android, permissão, pasta). */
+    static String diagnose(Context c) {
+        File d = dir();
+        File probe = new File(d, ".teste");
+        boolean write = false;
+        try {
+            write = d.exists() && (probe.mkdir() || probe.exists());
+            if (probe.exists()) //noinspection ResultOfMethodCallIgnored
+                probe.delete();
+        } catch (RuntimeException ignored) { /* sem acesso */ }
+        return "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") · permissão de arquivos: " + (allFiles(c) ? "sim" : "não")
+                + " · pasta existe: " + (d.exists() ? "sim" : "não") + " · consigo escrever nela: " + (write ? "sim" : "não");
+    }
+
     static void ask(Activity a) {
         if (Build.VERSION.SDK_INT >= 30) {
             try {
