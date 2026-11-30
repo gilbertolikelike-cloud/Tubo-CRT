@@ -40,6 +40,7 @@ public class BookActivity extends Activity implements BookView.Listener {
 
     private static final class Entry {
         boolean zip;                                   // CBZ/ZIP (mangá em imagens) em vez de PDF
+        int kind;                                      // 0 PDF, 1 CBZ/ZIP, 2 EPUB, 3 texto (.txt/.html)
         String name;
         Uri uri;
         String tree; // pasta de onde veio (null = PDF avulso)
@@ -54,6 +55,70 @@ public class BookActivity extends Activity implements BookView.Listener {
     private String currentKey = "";
     private Entry current;
     private TextView tabBooks, tabFolders;
+    private Button permBtn;
+    private static final String SAB = "__sab__";
+
+    // ---------- Pasta da Sabedoria (memória interna) ----------
+    private boolean allFiles() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) return android.os.Environment.isExternalStorageManager();
+        return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private java.io.File wisdomDir() { return new java.io.File(android.os.Environment.getExternalStorageDirectory(), "Pasta da Sabedoria"); }
+
+    private void ensureWisdom() {
+        if (!allFiles()) return;
+        java.io.File f = wisdomDir();
+        if (!f.exists()) //noinspection ResultOfMethodCallIgnored
+            f.mkdirs();
+    }
+
+    private void askAllFiles() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException ex) {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            }
+        } else {
+            requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 41);
+        }
+    }
+
+    private void collectFiles(java.io.File dir, List<Entry> out, int depth) {
+        java.io.File[] fs = dir.listFiles();
+        if (fs == null || depth > 6) return;
+        for (java.io.File f : fs) {
+            if (f.isDirectory()) { collectFiles(f, out, depth + 1); continue; }
+            String raw = f.getName();
+            if (!isBookFile(null, raw)) continue;
+            Entry e = new Entry();
+            e.uri = Uri.fromFile(f);
+            e.name = stripExt(raw);
+            e.zip = zipName(raw);
+            e.kind = kindOf(raw);
+            e.tree = SAB;
+            out.add(e);
+        }
+    }
+
+    private void askNewFolder(final String parentPath) {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setHint("Nome da pasta");
+        new android.app.AlertDialog.Builder(this).setTitle("Nova pasta").setView(et)
+                .setPositiveButton("Criar", (d, w) -> {
+                    String n = et.getText().toString().trim().replace("/", "-");
+                    if (n.isEmpty()) return;
+                    java.io.File nf = new java.io.File(parentPath, n);
+                    if (!nf.exists() && !nf.mkdirs()) Toast.makeText(this, "Não consegui criar a pasta.", Toast.LENGTH_LONG).show();
+                    loadFolders();
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (libraryView != null && libraryView.getVisibility() == View.VISIBLE) refreshShelf();
+    }
     private ReadAloud readAloud;
     private Button readBtn;
     private int libTab;                                   // 0 = Livros (todos), 1 = Pastas (navegar como na TV)
@@ -131,6 +196,8 @@ public class BookActivity extends Activity implements BookView.Listener {
         row.addView(addFiles, lp);
         row.addView(addTree, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         libraryView.addView(row);
+        permBtn = btn("🔓 Permitir acesso aos arquivos (cria a Pasta da Sabedoria)", v -> askAllFiles());
+        libraryView.addView(permBtn);
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabBooks = tabView("Livros (0)", 0);
@@ -159,14 +226,16 @@ public class BookActivity extends Activity implements BookView.Listener {
             for (String u : lines("pdf_items")) {
                 Entry e = new Entry();
                 e.uri = Uri.parse(u);
-                String rawN = displayName(e.uri); e.name = stripExt(rawN); e.zip = zipName(rawN);
+                String rawN = displayName(e.uri); e.name = stripExt(rawN); e.zip = zipName(rawN); e.kind = kindOf(rawN);
                 all.add(e);
             }
             for (String t : lines("pdf_folders")) collect(Uri.parse(t), t, DocumentsContract.getTreeDocumentId(Uri.parse(t)), all, 0);
+            if (allFiles()) { ensureWisdom(); collectFiles(wisdomDir(), all, 0); }     // livros da Pasta da Sabedoria
             Collections.sort(all, (a, c) -> a.name.toLowerCase(Locale.ROOT).compareTo(c.name.toLowerCase(Locale.ROOT)));
             main.post(() -> {
                 lastAll = all;
-                treeCount = lines("pdf_folders").size() + (lines("pdf_items").isEmpty() ? 0 : 1);
+                treeCount = lines("pdf_folders").size() + (lines("pdf_items").isEmpty() ? 0 : 1) + (allFiles() ? 1 : 0);
+                permBtn.setVisibility(allFiles() ? View.GONE : View.VISIBLE);
                 updateTabs();
                 if (libTab == 0) fillShelf(all); else loadFolders();
             });
@@ -205,6 +274,7 @@ public class BookActivity extends Activity implements BookView.Listener {
         String tree, docId;
         Entry entry;
         int count;
+        boolean tv, newFolder;
     }
 
     private int childCount(Uri tree, String docId) {
@@ -223,6 +293,19 @@ public class BookActivity extends Activity implements BookView.Listener {
         new Thread(() -> {
             final List<FRow> rows = new ArrayList<>();
             if (tree == null) {
+                if (allFiles()) {                                   // a Pasta da Sabedoria é sempre a primeira, com o ícone de TV
+                    ensureWisdom();
+                    java.io.File w = wisdomDir();
+                    FRow r = new FRow();
+                    r.folder = true;
+                    r.tv = true;
+                    r.tree = SAB;
+                    r.docId = w.getAbsolutePath();
+                    r.name = "Pasta da Sabedoria";
+                    String[] kids = w.list();
+                    r.count = kids == null ? 0 : kids.length;
+                    rows.add(r);
+                }
                 for (String t : lines("pdf_folders")) {
                     Uri tu = Uri.parse(t);
                     String id = DocumentsContract.getTreeDocumentId(tu);
@@ -243,12 +326,42 @@ public class BookActivity extends Activity implements BookView.Listener {
                     r.count = lines("pdf_items").size();
                     rows.add(r);
                 }
+            } else if (SAB.equals(tree)) {
+                FRow nf = new FRow();
+                nf.folder = true;
+                nf.newFolder = true;
+                nf.name = "\u0000";
+                nf.docId = parent;
+                rows.add(nf);
+                java.io.File[] fs = parent == null ? null : new java.io.File(parent).listFiles();
+                if (fs != null) for (java.io.File f : fs) {
+                    FRow r = new FRow();
+                    if (f.isDirectory()) {
+                        r.folder = true;
+                        r.tree = SAB;
+                        r.docId = f.getAbsolutePath();
+                        r.name = f.getName();
+                        String[] kids = f.list();
+                        r.count = kids == null ? 0 : kids.length;
+                        rows.add(r);
+                    } else if (isBookFile(null, f.getName())) {
+                        Entry e = new Entry();
+                        e.uri = Uri.fromFile(f);
+                        e.name = stripExt(f.getName());
+                        e.zip = zipName(f.getName());
+                        e.kind = kindOf(f.getName());
+                        e.tree = SAB;
+                        r.entry = e;
+                        r.name = e.name;
+                        rows.add(r);
+                    }
+                }
             } else if ("__avulsos__".equals(tree)) {
                 for (String u : lines("pdf_items")) {
                     FRow r = new FRow();
                     Entry e = new Entry();
                     e.uri = Uri.parse(u);
-                    String rawN = displayName(e.uri); e.name = stripExt(rawN); e.zip = zipName(rawN);
+                    String rawN = displayName(e.uri); e.name = stripExt(rawN); e.zip = zipName(rawN); e.kind = kindOf(rawN);
                     r.entry = e;
                     r.name = e.name;
                     rows.add(r);
@@ -273,6 +386,7 @@ public class BookActivity extends Activity implements BookView.Listener {
                             e.uri = DocumentsContract.buildDocumentUriUsingTree(tu, id);
                             e.name = name == null ? "livro" : stripExt(name);
                     e.zip = zipName(name);
+                    e.kind = kindOf(name);
                             e.tree = tree;
                             r.entry = e;
                             r.name = e.name;
@@ -311,8 +425,11 @@ public class BookActivity extends Activity implements BookView.Listener {
             return;
         }
         for (final FRow r : rows) {
-            if (r.folder) {
-                shelf.addView(folderRow("📁  " + r.name, r.count + (r.count == 1 ? " item" : " itens"), 0xFF8E6A12, v -> {
+            if (r.newFolder) {
+                final String parentPath = r.docId;
+                shelf.addView(folderRow("➕  Nova pasta aqui", "", 0xFF2E7D32, v -> askNewFolder(parentPath)));
+            } else if (r.folder) {
+                shelf.addView(folderRow(r.tv ? r.name : "📁  " + r.name, r.count + (r.count == 1 ? " item" : " itens"), r.tv ? 0 : 0xFF8E6A12, v -> {
                     if (bTree == null || "__avulsos__".equals(r.tree)) { bTree = r.tree; }
                     bStack.add(r.docId);
                     bNames.add(r.name);
@@ -338,12 +455,21 @@ public class BookActivity extends Activity implements BookView.Listener {
         bg.setColor(0xFF1F140C);
         bg.setCornerRadius(dp(10));
         row.setBackground(bg);
-        View spine = new View(this);
-        GradientDrawable sg = new GradientDrawable();
-        sg.setColor(spineColor);
-        sg.setCornerRadii(new float[]{dp(10), dp(10), 0, 0, 0, 0, dp(10), dp(10)});
-        spine.setBackground(sg);
-        row.addView(spine, new LinearLayout.LayoutParams(dp(20), dp(64)));
+        if (spineColor == 0) {                                // pasta especial: ícone da TV CRT do Gilberto
+            android.widget.ImageView tvIcon = new android.widget.ImageView(this);
+            try (java.io.InputStream in = getAssets().open("tv_icon.png")) {
+                tvIcon.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in));
+            } catch (java.io.IOException | RuntimeException ignored) { /* sem ícone */ }
+            tvIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            row.addView(tvIcon, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        } else {
+            View spine = new View(this);
+            GradientDrawable sg = new GradientDrawable();
+            sg.setColor(spineColor);
+            sg.setCornerRadii(new float[]{dp(10), dp(10), 0, 0, 0, 0, dp(10), dp(10)});
+            spine.setBackground(sg);
+            row.addView(spine, new LinearLayout.LayoutParams(dp(20), dp(64)));
+        }
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), dp(8), dp(10), dp(8));
@@ -392,6 +518,7 @@ public class BookActivity extends Activity implements BookView.Listener {
                     e.uri = DocumentsContract.buildDocumentUriUsingTree(tree, id);
                     e.name = name == null ? "livro" : stripExt(name);
                     e.zip = zipName(name);
+                    e.kind = kindOf(name);
                     e.tree = treeStr;
                     out.add(e);
                 }
@@ -407,16 +534,25 @@ public class BookActivity extends Activity implements BookView.Listener {
         return l.endsWith(".cbz") || l.endsWith(".zip");
     }
 
+    private static int kindOf(String n) {
+        if (n == null) return 0;
+        String l = n.toLowerCase(Locale.ROOT);
+        if (l.endsWith(".cbz") || l.endsWith(".zip")) return 1;
+        if (l.endsWith(".epub")) return 2;
+        if (l.endsWith(".txt") || l.endsWith(".html") || l.endsWith(".htm")) return 3;
+        return 0;
+    }
+
     private static boolean isBookFile(String mime, String n) {
         if ("application/pdf".equals(mime)) return true;
         if (n == null) return false;
         String l = n.toLowerCase(Locale.ROOT);
-        return l.endsWith(".pdf") || zipName(n);
+        return l.endsWith(".pdf") || kindOf(n) != 0;
     }
 
     private static String stripExt(String n) {
         String l = n.toLowerCase(Locale.ROOT);
-        for (String ext : new String[]{".pdf", ".cbz", ".zip"}) if (l.endsWith(ext)) return n.substring(0, n.length() - ext.length());
+        for (String ext : new String[]{".pdf", ".cbz", ".zip", ".epub", ".txt", ".html", ".htm"}) if (l.endsWith(ext)) return n.substring(0, n.length() - ext.length());
         return n;
     }
 
@@ -485,6 +621,10 @@ public class BookActivity extends Activity implements BookView.Listener {
     }
 
     private void confirmRemove(final Entry e) {
+        if (SAB.equals(e.tree)) {                              // livro da Pasta da Sabedoria: é um arquivo de verdade
+            Toast.makeText(this, "Este livro está na Pasta da Sabedoria. Para apagar, use o gerenciador de arquivos.", Toast.LENGTH_LONG).show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(e.name)
                 .setMessage(e.tree == null ? "Tirar este livro da estante?" : "Este livro vem de uma pasta. Tirar a pasta inteira da estante?")
@@ -530,6 +670,14 @@ public class BookActivity extends Activity implements BookView.Listener {
 
     // ---------- leitor ----------
     private void openBook(final Entry e) {
+        if (e.kind >= 2) {                                    // EPUB e texto abrem no leitor de livros digitais
+            Intent i = new Intent(this, EpubActivity.class);
+            i.putExtra("uri", e.uri.toString());
+            i.putExtra("name", e.name);
+            i.putExtra("kind", e.kind);
+            startActivity(i);
+            return;
+        }
         current = e;
         triedCopy = false;
         currentKey = String.valueOf(e.uri.toString().hashCode());

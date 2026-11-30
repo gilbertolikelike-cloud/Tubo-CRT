@@ -31,6 +31,9 @@ final class ReadAloud {
         void showPage(int page);                                // o livro mostra essa página
         void status(String text);
         void stopped();                                         // terminou ou parou
+
+        /** Texto da página/capítulo quando o livro já tem texto (EPUB, TXT). null = precisa de OCR. */
+        default String directText(int page) { return null; }
     }
 
     private static final float[] RATES = {1f, 1.25f, 1.5f, 0.85f};
@@ -141,6 +144,13 @@ final class ReadAloud {
     private void ocr(final int p, Consumer<String> cb) {
         String have = texts.get(p);
         if (have != null) { cb.accept(have); return; }
+        String direct = host.directText(p);
+        if (direct != null) {
+            String c = clean(direct);
+            texts.put(p, c);
+            cb.accept(c);
+            return;
+        }
         List<Consumer<String>> list = waiting.get(p);
         if (list == null) { list = new ArrayList<>(); waiting.put(p, list); }
         list.add(cb);

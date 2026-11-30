@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Analisador de espectro: só lê o espectro da música; o app não grava nada -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Pasta da Sabedoria na memória interna (acesso a todos os arquivos) -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
 
     <queries>
@@ -53,6 +57,11 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_config"/>
         </service>
+        <activity
+            android:name=".EpubActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name=".BookActivity"
             android:exported="false"
