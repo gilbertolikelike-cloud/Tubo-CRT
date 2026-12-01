@@ -1,6 +1,7 @@
 package com.crtoverlay;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
@@ -67,22 +68,58 @@ final class ReadAloud {
         running = true;
         page = Math.max(0, host.currentPage());
         host.status("Preparando a voz…");
-        if (tts == null) {
-            tts = new TextToSpeech(ctx, st -> main.post(() -> {
-                ttsReady = st == TextToSpeech.SUCCESS;
-                if (!running) return;
-                if (!ttsReady) { finish("Este aparelho não tem voz de leitura instalada. A voz do app (Piper) vai resolver isso."); return; }
+        if (tts == null) initTts(0); else readPage();
+    }
+
+    // O Samsung A9 do Gilberto tem como voz padrão a "Samsung TTS", que NÃO está instalada, então o Android dizia que não havia voz.
+    // Tenta a padrão, depois a do Google, depois qualquer outra voz instalada.
+    private static final String[] ENGINES = {null, "com.google.android.tts"};
+
+    private void initTts(final int attempt) {
+        final String engine = attempt < ENGINES.length ? ENGINES[attempt] : null;
+        final TextToSpeech.OnInitListener l = st -> main.post(() -> {
+            if (!running) return;
+            if (st == TextToSpeech.SUCCESS) {
+                ttsReady = true;
                 setup();
                 readPage();
-            }));
-        } else {
-            readPage();
-        }
+                return;
+            }
+            TextToSpeech old = tts;
+            tts = null;
+            String other = null;
+            if (attempt + 1 >= ENGINES.length && old != null) {          // últimas tentativas: qualquer voz instalada
+                for (TextToSpeech.EngineInfo ei : old.getEngines()) {
+                    if (!"com.samsung.SMT".equals(ei.name) && !"com.google.android.tts".equals(ei.name)) { other = ei.name; break; }
+                }
+            }
+            if (old != null) old.shutdown();
+            if (attempt + 1 < ENGINES.length) initTts(attempt + 1);
+            else if (other != null && attempt + 1 == ENGINES.length) initWith(other);
+            else finish("Não achei nenhuma voz de leitura que funcione neste aparelho. Instale os \"Serviços de fala do Google\" ou espere a voz do app.");
+        });
+        tts = engine == null ? new TextToSpeech(ctx, l) : new TextToSpeech(ctx, l, engine);
+    }
+
+    private void initWith(String engine) {
+        tts = new TextToSpeech(ctx, st -> main.post(() -> {
+            if (!running) return;
+            if (st == TextToSpeech.SUCCESS) { ttsReady = true; setup(); readPage(); }
+            else finish("Não achei nenhuma voz de leitura que funcione neste aparelho.");
+        }), engine);
     }
 
     private void setup() {
         int r = tts.setLanguage(new Locale("pt", "BR"));
-        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.getDefault());
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts.setLanguage(Locale.getDefault());
+            if (r == TextToSpeech.LANG_MISSING_DATA) {                        // falta baixar a voz em português
+                host.status("Falta baixar a voz em português do Google (precisa de internet uma vez).");
+                try {
+                    ctx.startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (RuntimeException ignored) { /* sem tela de instalação */ }
+            }
+        }
         tts.setSpeechRate(RATES[rateIdx]);
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) { }
