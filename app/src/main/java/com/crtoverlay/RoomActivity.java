@@ -8,8 +8,6 @@ import android.opengl.GLUtils;
 import android.opengl.Matrix;
 import android.os.Bundle;
 import android.util.Log;
-import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.widget.Toast;
 
 import java.nio.ByteBuffer;
@@ -22,67 +20,28 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * ETAPA 2 do quarto 3D: mostra a MESA do Blockbench (assets/Mesa_v3.bbmodel).
- * Um dedo gira a camera, dois dedos (pinca) aproximam e afastam.
- * Nao mexe em nada do resto do app.
+ * QUARTO 3D - versao NOSSA (OpenGL ES 2.0 puro, sem biblioteca).
+ * Mostra o quarto inteiro (assets/Mesa_Cena_Leitura.bbmodel) com as animacoes tocando.
+ * Um dedo gira a camera, pinca da zoom. Canto da tela: FPS. Botao "Carga" repete a cena 4x/16x.
  */
 public class RoomActivity extends Activity {
 
-    static final String MODEL_ASSET = "Mesa_v3.bbmodel";
+    static final String MODEL_ASSET = "Mesa_Cena_Leitura.bbmodel";
 
     private GLSurfaceView glView;
-    private TableRenderer renderer;
-    private ScaleGestureDetector scaler;
-    private float lastX, lastY;
+    private final FpsMeter meter = new FpsMeter();
+    private OrbitCam.Touch touch;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         glView = new GLSurfaceView(this);
         glView.setEGLContextClientVersion(2);
-        renderer = new TableRenderer(this);
-        glView.setRenderer(renderer);
+        glView.setRenderer(new SceneRenderer(this, meter));
         glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
-
-        scaler = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScale(ScaleGestureDetector d) {
-                float nd = renderer.dist / d.getScaleFactor();
-                if (nd < 1.2f) nd = 1.2f;
-                if (nd > 9f) nd = 9f;
-                renderer.dist = nd;
-                return true;
-            }
-        });
-
-        glView.setOnTouchListener((v, e) -> {
-            scaler.onTouchEvent(e);
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    renderer.auto = false;
-                    lastX = e.getX();
-                    lastY = e.getY();
-                    break;
-                case MotionEvent.ACTION_POINTER_UP: {
-                    int keep = e.getActionIndex() == 0 ? 1 : 0;
-                    lastX = e.getX(keep);
-                    lastY = e.getY(keep);
-                    break;
-                }
-                case MotionEvent.ACTION_MOVE:
-                    if (e.getPointerCount() == 1 && !scaler.isInProgress()) {
-                        renderer.yaw += (e.getX() - lastX) * 0.4f;
-                        renderer.pitch += (e.getY() - lastY) * 0.4f;
-                        if (renderer.pitch > 89f) renderer.pitch = 89f;
-                        if (renderer.pitch < -89f) renderer.pitch = -89f;
-                        lastX = e.getX();
-                        lastY = e.getY();
-                    }
-                    break;
-                default:
-                    break;
-            }
-            return true;
-        });
+        touch = new OrbitCam.Touch(this);
+        glView.setOnTouchListener((v, e) -> touch.handle(e));
         setContentView(glView);
+        HudOverlay.attach(this, meter);
     }
 
     @Override protected void onPause() {
@@ -96,14 +55,13 @@ public class RoomActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    static class TableRenderer implements GLSurfaceView.Renderer {
+    static final class Draw {
+        int vbo;
+        int count;
+        int tex;
+    }
 
-        volatile float yaw = 25f;
-        volatile float pitch = 22f;
-        volatile float dist = 3.6f;
-        volatile boolean auto = true;
-
-        private final Activity act;
+    static class SceneRenderer implements GLSurfaceView.Renderer {
 
         private static final String VERT =
                 "uniform mat4 uMvp;\n" +
@@ -133,24 +91,34 @@ public class RoomActivity extends Activity {
                 "  gl_FragColor = vec4(c.rgb * (0.45 + 0.55 * l), 1.0);\n" +
                 "}\n";
 
+        private final Activity act;
+        private final FpsMeter meter;
+
         private int program;
         private int locMvp, locModel, locTex, locPos, locNor, locUv;
 
-        private final List<FloatBuffer> bufs = new ArrayList<>();
-        private final List<Integer> counts = new ArrayList<>();
-        private final List<Integer> texIds = new ArrayList<>();
+        private BbScene scene;
+        private final List<Draw> staticDraws = new ArrayList<>();
+        private Draw[][] groupDraws;
+        private float[][] world;
         private boolean ready = false;
-
-        private float cx, cy, cz, scale = 1f / 16f;
+        private long startNs;
 
         private final float[] proj = new float[16];
         private final float[] view = new float[16];
-        private final float[] model = new float[16];
         private final float[] vp = new float[16];
+        private final float[] base = new float[16];
+        private final float[] model = new float[16];
         private final float[] mvp = new float[16];
+        private final float[] local = new float[16];
+        private final float[] eye = new float[3];
+        private final float[] rot = new float[3];
+        private final float[] pos = new float[3];
+        private final float[] scl = new float[3];
 
-        TableRenderer(Activity act) {
+        SceneRenderer(Activity act, FpsMeter meter) {
             this.act = act;
+            this.meter = meter;
         }
 
         private static int compile(int type, String src) {
@@ -159,10 +127,7 @@ public class RoomActivity extends Activity {
             GLES20.glCompileShader(s);
             int[] ok = new int[1];
             GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0);
-            if (ok[0] == 0) {
-                String log = GLES20.glGetShaderInfoLog(s);
-                throw new RuntimeException("shader: " + log);
-            }
+            if (ok[0] == 0) throw new RuntimeException("shader: " + GLES20.glGetShaderInfoLog(s));
             return s;
         }
 
@@ -170,7 +135,7 @@ public class RoomActivity extends Activity {
             return n > 0 && (n & (n - 1)) == 0;
         }
 
-        private static int upload(Bitmap bmp) {
+        private static int uploadTexture(Bitmap bmp) {
             int[] id = new int[1];
             GLES20.glGenTextures(1, id, 0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id[0]);
@@ -188,14 +153,28 @@ public class RoomActivity extends Activity {
             return id[0];
         }
 
+        private static Draw makeDraw(BbScene.Batch b, int texId) {
+            FloatBuffer fb = ByteBuffer.allocateDirect(b.floats * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            fb.put(b.data, 0, b.floats);
+            fb.position(0);
+            int[] id = new int[1];
+            GLES20.glGenBuffers(1, id, 0);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, id[0]);
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, b.floats * 4, fb, GLES20.GL_STATIC_DRAW);
+            Draw d = new Draw();
+            d.vbo = id[0];
+            d.count = b.vertexCount();
+            d.tex = texId;
+            return d;
+        }
+
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
             GLES20.glClearColor(0.82f, 0.90f, 0.96f, 1f);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glDisable(GLES20.GL_CULL_FACE);
             ready = false;
-            bufs.clear();
-            counts.clear();
-            texIds.clear();
+            staticDraws.clear();
             try {
                 program = GLES20.glCreateProgram();
                 GLES20.glAttachShader(program, compile(GLES20.GL_VERTEX_SHADER, VERT));
@@ -208,80 +187,131 @@ public class RoomActivity extends Activity {
                 locNor = GLES20.glGetAttribLocation(program, "aNor");
                 locUv = GLES20.glGetAttribLocation(program, "aUv");
 
-                BbModel m = BbModel.load(act, MODEL_ASSET);
+                scene = BbScene.load(act, MODEL_ASSET);
 
-                List<Integer> glTex = new ArrayList<>();
-                for (Bitmap b : m.textures) {
-                    glTex.add(upload(b));
-                    b.recycle();
+                int[] glTex = new int[scene.textures.size()];
+                for (int i = 0; i < glTex.length; i++) {
+                    glTex[i] = uploadTexture(scene.textures.get(i));
+                    scene.textures.get(i).recycle();
                 }
-                for (BbModel.Batch b : m.batches) {
-                    FloatBuffer fb = ByteBuffer.allocateDirect(b.floats * 4)
-                            .order(ByteOrder.nativeOrder()).asFloatBuffer();
-                    fb.put(b.data, 0, b.floats);
-                    fb.position(0);
-                    bufs.add(fb);
-                    counts.add(b.vertexCount());
-                    texIds.add(glTex.get(b.texture));
+                for (BbScene.Batch b : scene.staticBatches) {
+                    staticDraws.add(makeDraw(b, glTex[b.texture]));
                 }
-                cx = (m.minX + m.maxX) / 2f;
-                cy = (m.minY + m.maxY) / 2f;
-                cz = (m.minZ + m.maxZ) / 2f;
+                int n = scene.groups.size();
+                groupDraws = new Draw[n][];
+                world = new float[n][16];
+                for (int i = 0; i < n; i++) {
+                    BbScene.Group g = scene.groups.get(i);
+                    Matrix.setIdentityM(world[i], 0);
+                    if (!g.dynamic || g.batches == null) continue;
+                    List<Draw> list = new ArrayList<>();
+                    for (BbScene.Batch b : g.batches) {
+                        if (b != null && b.floats > 0) list.add(makeDraw(b, glTex[b.texture]));
+                    }
+                    if (!list.isEmpty()) groupDraws[i] = list.toArray(new Draw[0]);
+                }
+                startNs = System.nanoTime();
                 ready = true;
-                Log.i("RoomActivity", "mesa carregada: " + m.triangleCount + " triangulos");
+                meter.reset();
+                Log.i("RoomActivity", "cena carregada: " + scene.triangleCount + " triangulos, "
+                        + n + " grupos");
             } catch (Throwable t) {
-                Log.e("RoomActivity", "erro ao carregar a mesa", t);
+                Log.e("RoomActivity", "erro ao carregar a cena", t);
                 final String msg = String.valueOf(t.getMessage());
                 act.runOnUiThread(() -> Toast.makeText(act,
-                        "Erro ao carregar a mesa: " + msg, Toast.LENGTH_LONG).show());
+                        "Erro ao carregar o quarto: " + msg, Toast.LENGTH_LONG).show());
             }
         }
 
         @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
             GLES20.glViewport(0, 0, w, h);
             float aspect = (float) w / (float) Math.max(h, 1);
-            Matrix.perspectiveM(proj, 0, 45f, aspect, 0.05f, 60f);
+            Matrix.perspectiveM(proj, 0, OrbitCam.FOV, aspect, OrbitCam.NEAR, OrbitCam.FAR);
+        }
+
+        private void updatePose(float time) {
+            List<BbScene.Group> gs = scene.groups;
+            for (int i = 0; i < gs.size(); i++) {
+                BbScene.Group g = gs.get(i);
+                if (!g.needsEval) continue;
+                float[] w = world[i];
+                float[] pw = g.parent != null ? world[g.parent.index] : null;
+                if (!g.animated) {
+                    if (pw == null) Matrix.setIdentityM(w, 0);
+                    else System.arraycopy(pw, 0, w, 0, 16);
+                    continue;
+                }
+                g.pose(time, rot, pos, scl);
+                Matrix.setIdentityM(local, 0);
+                Matrix.translateM(local, 0, g.ox + pos[0], g.oy + pos[1], g.oz + pos[2]);
+                Matrix.rotateM(local, 0, rot[2], 0f, 0f, 1f);
+                Matrix.rotateM(local, 0, rot[1], 0f, 1f, 0f);
+                Matrix.rotateM(local, 0, rot[0], 1f, 0f, 0f);
+                Matrix.scaleM(local, 0, scl[0], scl[1], scl[2]);
+                Matrix.translateM(local, 0, -g.ox, -g.oy, -g.oz);
+                if (pw == null) System.arraycopy(local, 0, w, 0, 16);
+                else Matrix.multiplyMM(w, 0, pw, 0, local, 0);
+            }
+        }
+
+        private void drawList(Draw d) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, d.tex);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, d.vbo);
+            final int stride = 8 * 4;
+            GLES20.glVertexAttribPointer(locPos, 3, GLES20.GL_FLOAT, false, stride, 0);
+            GLES20.glVertexAttribPointer(locNor, 3, GLES20.GL_FLOAT, false, stride, 12);
+            GLES20.glVertexAttribPointer(locUv, 2, GLES20.GL_FLOAT, false, stride, 24);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, d.count);
         }
 
         @Override public void onDrawFrame(GL10 gl) {
+            meter.begin();
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-            if (!ready) return;
+            if (!ready) {
+                meter.end();
+                return;
+            }
+            int copies = HudOverlay.copies;
+            meter.setInfo("NOSSO (OpenGL ES)", scene.triangleCount * copies);
 
-            if (auto) yaw += 0.35f;
+            double sec = (System.nanoTime() - startNs) / 1e9;
+            updatePose((float) (sec % scene.length));
 
-            Matrix.setLookAtM(view, 0, 0f, 0f, dist, 0f, 0f, 0f, 0f, 1f, 0f);
-            Matrix.setIdentityM(model, 0);
-            Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
-            Matrix.rotateM(model, 0, yaw, 0f, 1f, 0f);
-            Matrix.scaleM(model, 0, scale, scale, scale);
-            Matrix.translateM(model, 0, -cx, -cy, -cz);
+            OrbitCam c = OrbitCam.I;
+            c.eye(eye);
+            Matrix.setLookAtM(view, 0, eye[0], eye[1], eye[2], c.tx, c.ty, c.tz, 0f, 1f, 0f);
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0);
-            Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
 
             GLES20.glUseProgram(program);
-            GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
-            GLES20.glUniformMatrix4fv(locModel, 1, false, model, 0);
             GLES20.glUniform1i(locTex, 0);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glEnableVertexAttribArray(locPos);
+            GLES20.glEnableVertexAttribArray(locNor);
+            GLES20.glEnableVertexAttribArray(locUv);
 
-            final int stride = 8 * 4;
-            for (int i = 0; i < bufs.size(); i++) {
-                FloatBuffer fb = bufs.get(i);
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texIds.get(i));
-                fb.position(0);
-                GLES20.glVertexAttribPointer(locPos, 3, GLES20.GL_FLOAT, false, stride, fb);
-                GLES20.glEnableVertexAttribArray(locPos);
-                fb.position(3);
-                GLES20.glVertexAttribPointer(locNor, 3, GLES20.GL_FLOAT, false, stride, fb);
-                GLES20.glEnableVertexAttribArray(locNor);
-                fb.position(6);
-                GLES20.glVertexAttribPointer(locUv, 2, GLES20.GL_FLOAT, false, stride, fb);
-                GLES20.glEnableVertexAttribArray(locUv);
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, counts.get(i));
+            for (int k = 0; k < copies; k++) {
+                Matrix.setIdentityM(base, 0);
+                base[12] = k * 0.01f;
+
+                Matrix.multiplyMM(mvp, 0, vp, 0, base, 0);
+                GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
+                GLES20.glUniformMatrix4fv(locModel, 1, false, base, 0);
+                for (int i = 0; i < staticDraws.size(); i++) drawList(staticDraws.get(i));
+
+                for (int i = 0; i < groupDraws.length; i++) {
+                    Draw[] ds = groupDraws[i];
+                    if (ds == null) continue;
+                    Matrix.multiplyMM(model, 0, base, 0, world[i], 0);
+                    Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+                    GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
+                    GLES20.glUniformMatrix4fv(locModel, 1, false, model, 0);
+                    for (int j = 0; j < ds.length; j++) drawList(ds[j]);
+                }
             }
             GLES20.glDisableVertexAttribArray(locPos);
             GLES20.glDisableVertexAttribArray(locNor);
             GLES20.glDisableVertexAttribArray(locUv);
+            meter.end();
         }
     }
 }
