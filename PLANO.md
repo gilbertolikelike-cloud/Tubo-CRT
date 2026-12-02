@@ -257,3 +257,40 @@ Voz para PDF (resposta dada ao Gilberto): o modelo RVC (.pth + .index) NÃO roda
 - Leitura em voz alta: o relatório mostra que a voz PADRÃO do aparelho é a "Samsung TTS" (com.samsung.SMT), que está NÃO instalada (installed=false), enquanto o Google TTS (com.google.android.tts 3.20) está instalado. Por isso o Android respondia "sem voz". Correção: ReadAloud tenta a voz padrão, depois com.google.android.tts, depois qualquer outra instalada; se faltar o idioma pt-BR, abre a tela do Google para baixar a voz (precisa de internet uma vez).
 - Para a voz Piper: 6 GB de RAM e Snapdragon 660 dão conta de uma voz de qualidade média; o aparelho é 64 bits.
 - Privacidade: relatórios dumpstate têm dados pessoais; só foram lidos modelo, versão, memória, permissões do app e vozes instaladas.
+
+## Atualização 26 (versionCode 31, v3.1) — QUARTO 3D (mini jogo novo) — PASSAGEM DE CONVERSA
+Esta parte foi começada em OUTRA conversa com o Claude (outro celular/chat). Quem ler isto deve continuar daqui.
+
+### A ideia do Gilberto (jogo só dele, não vai ser compartilhado)
+- Mini jogo todo dentro de UM quarto, em 3D (visual de cubos estilo Blockbench, low-poly). Ele já tem a mesa pronta no Blockbench: mesa angular com abajur articulado, pote de pincéis, livro aberto, pilhas de livros, estante, janela, cadeira, personagem de capacete dourado com crista vermelha sentado lendo.
+- Um NPC (mulher ou homem, adultos) aparece por chance. Rola troca de olhares, aparece um "zap" (chat de celular dentro do jogo) com opções de resposta pré-programadas, e uma barra de CORAÇÃO de 0 a 100. Em 100 o NPC pede para morar na casa do player e rola a cena.
+- DECISÃO IMPORTANTE: as cenas são só ROMÂNTICAS E IMPLÍCITAS. Nada explícito (o Claude desta conversa não faz cena sexual/+18). Sequência combinada: olhar -> aproximar devagar -> abraço e beijo -> câmera sobe para a LUA na janela (sem tela preta, ou fade suave) -> manhã seguinte: NPC na cama com cabelo bagunçado, lençol até o peito, os dois sem graça se evitando (estado "envergonhado" por 1 a 3 dias do jogo, depois "parceiro(a)" com falas carinhosas no zap).
+- A JANELA do quarto será um MINI CENÁRIO 3D dinâmico (opção 2 escolhida; PNG parado fica chato): céu que muda de cor (manhã, tarde, entardecer, noite), sol e lua num pivô que gira, estrelas só à noite, nuvens, colinas de cubos, chuva como evento aleatório (partículas + gotas no vidro + som). A luz do quarto segue o sol; à noite só o abajur acende. O céu do painel do Bob (sky_day/sky_night) e o relógio já existem e podem ser reaproveitados.
+
+### O que já foi feito (v3.1)
+- RoomActivity.java (novo, ETAPA 1): GLSurfaceView com OpenGL ES 2.0 puro (SEM biblioteca nova, build.gradle não mudou). Mostra um cubo colorido girando; arrastar o dedo gira. SÓ para provar que o 3D roda. TESTADO PELO GILBERTO NO A9: "rodou de boa".
+- AndroidManifest: registrada a RoomActivity (tema Material NoActionBar, igual BookActivity/EpubActivity).
+- MainActivity: botão "Quarto 3D (teste)" nas Opções, logo abaixo de "Biblioteca de livros", abre a RoomActivity.
+- app/build.gradle: versionCode 31, versionName 3.1.
+- Nada do resto do app foi mexido. O quarto fica isolado na RoomActivity para não quebrar o Tubo CRT.
+
+### Plano em etapas (cada uma testável no aparelho)
+1. [FEITA] Cubo girando (prova do OpenGL).
+2. Carregar a MESA do Blockbench: ler o arquivo .bbmodel (JSON: cubos, origem, rotação, UV, textura em base64 ou PNG, keyframes) e desenhar no lugar do cubo, com câmera orbital pelo dedo. ESPERANDO o Gilberto mandar o .bbmodel (File -> Save Project no Blockbench) e a textura.
+3. Quarto inteiro (paredes, chão, cama, porta, janela) + luz + janela dinâmica (ciclo dia/noite, lua, estrelas, chuva).
+4. NPC: carregar modelo com ossos nomeados (cabeca, braco_dir, braco_esq, cabelo, etc.) e tocar animações do Blockbench (idle, andar, olhar, aproximar, beijo, acordar, vergonha, desviar_olhar, mexer_cabelo). Rosto "corado" = trocar textura.
+5. Zap (chat do celular), barra de coração 0-100, estados (desconhecido, conversando, apaixonado, morando, envergonhado, parceiro) e cenas, salvando no SharedPreferences "crt" (o mesmo do app).
+
+### Dicas técnicas
+- Sem engine: é Java puro + Canvas no resto do app; o quarto usa OpenGL ES 2.0 (suportado pelo A9). libGDX só se ficar pesado demais.
+- Ossos do Blockbench com nomes limpos, sem acentos, para o código achar pelo nome. Texturas pequenas. Modelos em assets/.
+- Lembrar: o código é escrito SEM compilador. Se o GitHub der erro de build, o Gilberto cola o log e corrige-se.
+- Aparelho de teste continua o Galaxy A9 (2018), Android 10, Snapdragon 660.
+
+## Atualização 27 (versionCode 32, v3.2) — QUARTO 3D, ETAPA 2: A MESA
+- Segundo aparelho de teste do Gilberto: Samsung Galaxy J6+ (mais fraco que o A9). O cubo da etapa 1 rodou leve nele. O jogo precisa rodar bem nos dois; se pesar, criar opção de qualidade (baixa/média/alta) e reduzir a textura props.png de 2048 para 1024.
+- NOVO BbModel.java: leitor de .bbmodel (formato livre, versão 5.0). Lê cubos e MESHES (a mesa tem 21 cubos + 149 meshes, ~5.800 triângulos), as 2 texturas embutidas em base64 (mesa_madeira.png 64x64 e props.png 2048x2048) e agrupa os triângulos por textura. UV é dividido por uv_width/uv_height da textura (64), não pelo tamanho do PNG. Normais por método de Newell (456 faces têm área zero e não aparecem). NÃO lê ainda rotação, origem de grupo nem animação (a mesa não usa nada disso; entra na etapa do NPC).
+- RoomActivity.java reescrita: mostra a mesa (assets/Mesa_v3.bbmodel) centralizada, escala 1/16, luz direcional simples, sem culling (aparece dos dois lados; a luz vira a normal pelo gl_FrontFacing). Um dedo gira a câmera, pinça aproxima/afasta (1,2 a 9), gira sozinha até o primeiro toque. Se der erro ao carregar, mostra um Toast com a mensagem.
+- Arquivo da mesa: app/src/main/assets/Mesa_v3.bbmodel (1,6 MB). Grupos no arquivo: Tampo, Estrutura, Pernas, Livros (livro_01..10), Livro principal, Luminária articulada, Copo de lápis, Objetos de mesa. Nomes úteis para depois (acender o abajur, etc.).
+- TESTE PEDIDO: abrir Opções > "Quarto 3D (teste)" e conferir se a mesa aparece inteira, com as cores/texturas certas, sem peças voando ou de cabeça para baixo. Se algo estiver espelhado ou torto, o suspeito é a ordem dos cantos das faces de CUBO (leitor, addCube) e a orientação dos eixos do Blockbench.
+- Próximo: etapa 3 (quarto inteiro: paredes, chão, cama, porta, janela dinâmica).
