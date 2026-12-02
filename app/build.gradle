@@ -5,11 +5,12 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.crtoverlay'
+        applicationId 'com.crtoverlay.jme'
         minSdk 28
         targetSdk 33
-        versionCode 33
-        versionName '3.3'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        versionCode 34
+        versionName '3.3-jme'
     }
 
     signingConfigs {
@@ -32,6 +33,12 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    packaging {
+        resources {
+            excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/DEPENDENCIES', 'META-INF/INDEX.LIST']
+        }
+    }
+
     lint {
         abortOnError false
         checkReleaseBuilds false
@@ -41,4 +48,9 @@ android {
 dependencies {
     // OCR no próprio celular (sem internet): lê o texto das páginas dos livros para a voz
     implementation 'com.google.mlkit:text-recognition:16.0.1'
+    // jMonkeyEngine (teste de desempenho). 3.9.0-stable e a ultima ESTAVEL confirmada;
+    // a 3.10 ainda esta em beta e mexeu na parte Android.
+    implementation 'org.jmonkeyengine:jme3-core:3.9.0-stable'
+    implementation 'org.jmonkeyengine:jme3-android:3.9.0-stable'
+    implementation 'org.jmonkeyengine:jme3-android-native:3.9.0-stable'
 }
