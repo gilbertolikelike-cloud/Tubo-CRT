@@ -153,6 +153,12 @@ final class BbScene {
     private final List<double[]> texUv = new ArrayList<>();
     private Batch[] staticByTex;
     private boolean forceDynamic = false;
+    private float offX = 0f, offY = 0f, offZ = 0f;
+    private final java.util.Set<String> skipTop = new java.util.HashSet<>();
+    // pecas da mesa antiga que no Quarto_Realista estao deslocadas: sao trocadas pela Mesa_Cena_Leitura (append)
+    private static final String[] ROOM_SKIP_TOP = {"Tampo", "Estrutura", "Pernas", "Livros", "Livro principal",
+            "Luminária articulada", "Copo de lápis", "Objetos de mesa", "Cadeira_Escritorio",
+            "Pagina_virando", "Ventilador_Mesa", "Lixeira_Mesa"};
     private final Map<String, JSONObject> elMap = new HashMap<>();
     private final Map<String, JSONObject> grpMap = new HashMap<>();
     private final Map<String, JSONObject> animMap = new HashMap<>();
@@ -165,6 +171,9 @@ final class BbScene {
     static BbScene load(Context ctx, String asset, boolean allDynamic) throws Exception {
         BbScene s = new BbScene();
         s.forceDynamic = allDynamic;
+        if (asset.startsWith("Quarto")) {
+            for (String n : ROOM_SKIP_TOP) s.skipTop.add(n);
+        }
         JSONObject root = new JSONObject(readAsset(ctx, asset));
 
         double resW = 64, resH = 64;
@@ -234,6 +243,58 @@ final class BbScene {
         return s;
     }
 
+    /** Junta outro .bbmodel na cena (usa as mesmas texturas 0..3), deslocado por (dx, dy, dz). */
+    void append(Context ctx, String asset, float dx, float dy, float dz) throws Exception {
+        JSONObject root = new JSONObject(readAsset(ctx, asset));
+        elMap.clear();
+        grpMap.clear();
+        animMap.clear();
+        JSONArray ea = root.getJSONArray("elements");
+        for (int i = 0; i < ea.length(); i++) {
+            JSONObject e = ea.getJSONObject(i);
+            elMap.put(e.optString("uuid"), e);
+        }
+        JSONArray ga = root.optJSONArray("groups");
+        if (ga != null) {
+            for (int i = 0; i < ga.length(); i++) {
+                JSONObject g = ga.getJSONObject(i);
+                grpMap.put(g.optString("uuid"), g);
+            }
+        }
+        JSONArray an = root.optJSONArray("animations");
+        if (an != null && an.length() > 0) {
+            JSONObject pick = an.getJSONObject(0);
+            for (int i = 0; i < an.length(); i++) {
+                JSONObject a = an.getJSONObject(i);
+                if ("cena_completa".equals(a.optString("name"))) pick = a;
+            }
+            JSONObject ans = pick.optJSONObject("animators");
+            if (ans != null) {
+                Iterator<String> it = ans.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    animMap.put(k, ans.getJSONObject(k));
+                }
+            }
+        }
+        skipTop.clear();
+        offX = dx;
+        offY = dy;
+        offZ = dz;
+        walk(root.getJSONArray("outliner"), null);
+        offX = 0f;
+        offY = 0f;
+        offZ = 0f;
+        for (Batch b : staticByTex) {
+            if (b != null && !staticBatches.contains(b)) staticBatches.add(b);
+        }
+        for (int i = groups.size() - 1; i >= 0; i--) {
+            Group g = groups.get(i);
+            if (g.dynamic) g.needsEval = true;
+            if (g.needsEval && g.parent != null) g.parent.needsEval = true;
+        }
+    }
+
     // ------------------------------------------------------------------
     private void walk(JSONArray items, Group parent) throws Exception {
         for (int i = 0; i < items.length(); i++) {
@@ -249,17 +310,18 @@ final class BbScene {
                 JSONObject node = (JSONObject) o;
                 String uuid = node.optString("uuid");
                 JSONObject def = grpMap.get(uuid);
-                // sombras/luz falsas (decals com transparencia) ficam de fora por enquanto
-                if (def != null && ("Sombras_e_luz".equals(def.optString("name"))
-                        || "Personagem".equals(def.optString("name")))) continue;
+                // decals com transparencia e o personagem sentado ficam de fora
+                String gname = def != null ? def.optString("name", "") : "";
+                if (gname.equals("Sombras_e_luz") || gname.equals("Personagem") || gname.equals("Luz_do_abajur")) continue;
+                if (parent == null && skipTop.contains(gname)) continue;
                 Group g = new Group();
                 if (def != null) {
                     g.name = def.optString("name", "?");
                     JSONArray org = def.optJSONArray("origin");
                     if (org != null && org.length() >= 3) {
-                        g.ox = (float) org.getDouble(0);
-                        g.oy = (float) org.getDouble(1);
-                        g.oz = (float) org.getDouble(2);
+                        g.ox = (float) org.getDouble(0) + offX;
+                        g.oy = (float) org.getDouble(1) + offY;
+                        g.oz = (float) org.getDouble(2) + offZ;
                     }
                 }
                 g.parent = parent;
@@ -338,9 +400,9 @@ final class BbScene {
             for (int k = 0; k < n; k++) {
                 String id = fv.getString(k);
                 JSONArray v = verts.getJSONArray(id);
-                p[k][0] = (float) (o[0] + v.getDouble(0));
-                p[k][1] = (float) (o[1] + v.getDouble(1));
-                p[k][2] = (float) (o[2] + v.getDouble(2));
+                p[k][0] = (float) (o[0] + v.getDouble(0)) + offX;
+                p[k][1] = (float) (o[1] + v.getDouble(1)) + offY;
+                p[k][2] = (float) (o[2] + v.getDouble(2)) + offZ;
                 JSONArray tv = uv == null ? null : uv.optJSONArray(id);
                 if (tv != null) {
                     t[k][0] = (float) (tv.getDouble(0) / uw);
@@ -364,6 +426,12 @@ final class BbScene {
         JSONArray to = e.getJSONArray("to");
         float fx = (float) fr.getDouble(0), fy = (float) fr.getDouble(1), fz = (float) fr.getDouble(2);
         float tx = (float) to.getDouble(0), ty = (float) to.getDouble(1), tz = (float) to.getDouble(2);
+        fx += offX;
+        tx += offX;
+        fy += offY;
+        ty += offY;
+        fz += offZ;
+        tz += offZ;
         JSONObject faces = e.getJSONObject("faces");
 
         String[] names = {"north", "south", "east", "west", "up", "down"};

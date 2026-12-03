@@ -327,3 +327,10 @@ Esta parte foi começada em OUTRA conversa com o Claude (outro celular/chat). Qu
 - BbScene agora IGNORA os grupos "Personagem" (o clone da cadeira) e "Sombras_e_luz".
 - Colisao afinada: raio do boneco 2,5 -> 1,5; caixas dos moveis encolhidas 1 unidade por lado (paredes continuam inteiras); cadeiras ficaram de fora das caixas. Novo botao "Colisao: ligada/desligada" (Player.noclip) para atravessar tudo nos testes.
 - Proximo: joystick desenhado na tela, blending de alpha (Sombras_e_luz), janela dinamica (peça VIDEO_JANELA), NPC e zap.
+
+## Atualização 32 (v3.7) — MESA CERTA NO QUARTO
+- No Quarto_Realista as peças da mesa antiga (Tampo, Estrutura, Pernas, Livros, Livro principal, Luminária articulada, Copo de lápis, Objetos de mesa, Cadeira_Escritorio, Pagina_virando, Ventilador_Mesa, Lixeira_Mesa) estavam DESLOCADAS (x 29..94, z -77..-29, metade fora do piso) e a mesa aparecia quebrada. NÃO era bug do app.
+- Solução no app: BbScene ignora esses grupos (só os de nível raiz, ROOM_SKIP_TOP) e usa BbScene.append() para juntar o arquivo Mesa_Cena_Leitura.bbmodel (mesa certa, centrada na origem) deslocado (38.1, 0, -34.1) para ficar alinhado com a cadeira do quarto (cadeira em x 34..43, z -49..-37). Funciona porque as texturas 0..3 dos dois arquivos são as mesmas. Grupos ignorados também: Personagem (o clone sentado), Sombras_e_luz e Luz_do_abajur (decals com alfa).
+- colisoes.json refeito: sem as caixas da mesa deslocada e com a caixa da mesa nova.
+- QUANDO O GILBERTO ARRUMAR a mesa no Blockbench (dentro do Quarto_Realista), remover ROOM_SKIP_TOP, o append e voltar ao arquivo único.
+- Lembrete: a figura que aparece "sentada" na cadeira nos prints com colisão desligada é o BONECO DE JOGO que entrou na cadeira.

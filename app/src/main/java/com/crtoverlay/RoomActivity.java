@@ -195,6 +195,8 @@ public class RoomActivity extends Activity {
                 locUv = GLES20.glGetAttribLocation(program, "aUv");
 
                 scene = BbScene.load(act, MODEL_ASSET);
+                // mesa certa (sem o personagem sentado), alinhada com a cadeira do quarto
+                scene.append(act, "Mesa_Cena_Leitura.bbmodel", 38.1f, 0f, -34.1f);
 
                 int[] glTex = new int[scene.textures.size()];
                 for (int i = 0; i < glTex.length; i++) {
