@@ -22,6 +22,7 @@ final class HudOverlay {
     static void attach(final Activity a, final FpsMeter meter) {
         copies = 1;
         Player.I.firstPerson = false;
+        Player.I.noclip = false;
         OrbitCam.I.pitch = 20f;
         final TextView tv = new TextView(a);
         tv.setTextColor(0xFFFFFF66);
@@ -61,6 +62,19 @@ final class HudOverlay {
                 Gravity.BOTTOM | Gravity.START);
         lc.leftMargin = 330;
         a.addContentView(cam, lc);
+
+        final Button col = new Button(a);
+        col.setText("Colisao: ligada");
+        col.setOnClickListener(v -> {
+            boolean off = !Player.I.noclip;
+            Player.I.noclip = off;
+            col.setText(off ? "Colisao: desligada" : "Colisao: ligada");
+        });
+        FrameLayout.LayoutParams lcol = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        lcol.leftMargin = 760;
+        a.addContentView(col, lcol);
 
         final Handler h = new Handler(Looper.getMainLooper());
         h.post(new Runnable() {

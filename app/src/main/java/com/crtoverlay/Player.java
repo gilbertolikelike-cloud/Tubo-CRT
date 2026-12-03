@@ -15,13 +15,14 @@ final class Player {
     static final Player I = new Player();
 
     volatile boolean firstPerson = false;
+    volatile boolean noclip = false;   // atravessa tudo (para testes)
     float x = 0f, z = -24f;
     float heading = 0f;   // graus; 0 = olhando para +Z
     float phase = 0f;
     float walk = 0f;      // 0 parado .. 1 andando
 
     private static final float SPEED = 26f;
-    private static final float R = 2.5f;   // raio do boneco
+    private static final float R = 1.5f;   // raio do boneco
 
     // colisoes geradas dos moveis do quarto (assets/colisoes.json): paredes do piso + caixas
     static volatile float[] bounds = {-35f, -26f, 35f, 29f};
@@ -88,7 +89,7 @@ final class Player {
 
     private void move(float dx, float dz) {
         float nx = x + dx, nz = z + dz;
-        if (!blocked(nx, nz)) {
+        if (noclip || !blocked(nx, nz)) {
             x = nx;
             z = nz;
         }

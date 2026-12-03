@@ -321,3 +321,9 @@ Esta parte foi começada em OUTRA conversa com o Claude (outro celular/chat). Qu
 - BbScene.load(ctx, asset, allDynamic): com allDynamic=true todo grupo ganha lotes próprios (usado no personagem).
 - COLISÃO: assets/colisoes.json foi GERADO por script a partir dos grupos do quarto (paredes por peça, móveis por grupo, 42 caixas, limites do piso e ponto de partida). Quando o Gilberto criar cubos "colisao_" no Blockbench, trocar este arquivo por leitura direta do modelo. Raio do boneco = 2,5.
 - Piso do quarto: x -64..64, z -52..37 (grande). Câmera 3ª pessoa: dist 55, alvo y=11.
+
+## Atualização 31 (v3.6) — AJUSTES DO TESTE JOGAVEL
+- Feedback do Gilberto: ficou "absurdo de massa" (alfa); no x1 roda 60 FPS (x16 e so teste de esforco, cai para ~26-33 FPS). Pediu: tirar o "clone" (a pessoa sentada na cadeira) e parar de o boneco ficar preso nas coisas.
+- BbScene agora IGNORA os grupos "Personagem" (o clone da cadeira) e "Sombras_e_luz".
+- Colisao afinada: raio do boneco 2,5 -> 1,5; caixas dos moveis encolhidas 1 unidade por lado (paredes continuam inteiras); cadeiras ficaram de fora das caixas. Novo botao "Colisao: ligada/desligada" (Player.noclip) para atravessar tudo nos testes.
+- Proximo: joystick desenhado na tela, blending de alpha (Sombras_e_luz), janela dinamica (peça VIDEO_JANELA), NPC e zap.

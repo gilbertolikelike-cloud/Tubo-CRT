@@ -250,7 +250,8 @@ final class BbScene {
                 String uuid = node.optString("uuid");
                 JSONObject def = grpMap.get(uuid);
                 // sombras/luz falsas (decals com transparencia) ficam de fora por enquanto
-                if (def != null && "Sombras_e_luz".equals(def.optString("name"))) continue;
+                if (def != null && ("Sombras_e_luz".equals(def.optString("name"))
+                        || "Personagem".equals(def.optString("name")))) continue;
                 Group g = new Group();
                 if (def != null) {
                     g.name = def.optString("name", "?");
