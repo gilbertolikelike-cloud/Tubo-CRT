@@ -152,12 +152,19 @@ final class BbScene {
 
     private final List<double[]> texUv = new ArrayList<>();
     private Batch[] staticByTex;
+    private boolean forceDynamic = false;
     private final Map<String, JSONObject> elMap = new HashMap<>();
     private final Map<String, JSONObject> grpMap = new HashMap<>();
     private final Map<String, JSONObject> animMap = new HashMap<>();
 
     static BbScene load(Context ctx, String asset) throws Exception {
+        return load(ctx, asset, false);
+    }
+
+    /** allDynamic = todo grupo vira osso com lotes proprios (usado no personagem). */
+    static BbScene load(Context ctx, String asset, boolean allDynamic) throws Exception {
         BbScene s = new BbScene();
+        s.forceDynamic = allDynamic;
         JSONObject root = new JSONObject(readAsset(ctx, asset));
 
         double resW = 64, resH = 64;
@@ -242,6 +249,8 @@ final class BbScene {
                 JSONObject node = (JSONObject) o;
                 String uuid = node.optString("uuid");
                 JSONObject def = grpMap.get(uuid);
+                // sombras/luz falsas (decals com transparencia) ficam de fora por enquanto
+                if (def != null && "Sombras_e_luz".equals(def.optString("name"))) continue;
                 Group g = new Group();
                 if (def != null) {
                     g.name = def.optString("name", "?");
@@ -265,7 +274,7 @@ final class BbScene {
                         g.animated = g.rot != null || g.pos != null || g.scl != null;
                     }
                 }
-                g.dynamic = g.animated || (parent != null && parent.dynamic);
+                g.dynamic = forceDynamic || g.animated || (parent != null && parent.dynamic);
                 if (g.dynamic) g.batches = new Batch[textures.size()];
                 JSONArray kids = node.optJSONArray("children");
                 if (kids != null) walk(kids, g);

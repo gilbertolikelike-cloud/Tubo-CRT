@@ -640,8 +640,7 @@ public class MainActivity extends Activity {
             ed.apply();
         }));
         put(box, cat, 3, dialogButton("Biblioteca de livros (PDF e mangá CBZ)", v -> startActivity(new Intent(this, BookActivity.class))));
-        put(box, cat, 3, dialogButton("Quarto 3D (nosso, teste de FPS)", v -> startActivity(new Intent(this, RoomActivity.class))));
-        put(box, cat, 3, dialogButton("Quarto 3D (jMonkeyEngine, teste de FPS)", v -> startActivity(new Intent(this, JmeRoomActivity.class))));
+        put(box, cat, 3, dialogButton("Quarto 3D (jogavel)", v -> startActivity(new Intent(this, RoomActivity.class))));
         put(box, cat, 2, dialogButton("Dublagem da Bíblia (importar ZIP ou pasta)", v -> showVoiceDialog()));
         put(box, cat, 2, dialogButton("Cores das falas dos versículos", v -> showSpeechColors()));
         put(box, cat, 2, switchRow("Colorir os nomes (Elohim, Yahuah, Yahusha, profetas, discípulos)", sp.getBoolean("col_names", true), (b, on) -> sp.edit().putBoolean("col_names", on).apply()));

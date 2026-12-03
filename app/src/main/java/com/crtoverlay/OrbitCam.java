@@ -13,9 +13,9 @@ final class OrbitCam {
     static final OrbitCam I = new OrbitCam();
 
     // yaw 180 = camera do lado -Z olhando para a janela dos fundos
-    volatile float yaw = 195f;
-    volatile float pitch = 16f;
-    volatile float dist = 95f;
+    volatile float yaw = 180f;
+    volatile float pitch = 20f;
+    volatile float dist = 55f;
     final float tx = 0f, ty = 16f, tz = 6f;
 
     static final float FOV = 45f, NEAR = 5f, FAR = 700f;
@@ -26,6 +26,15 @@ final class OrbitCam {
         out[0] = tx + dist * (float) (Math.sin(y) * Math.cos(p));
         out[1] = ty + dist * (float) Math.sin(p);
         out[2] = tz + dist * (float) (Math.cos(y) * Math.cos(p));
+    }
+
+    /** Girar a camera do jogo (3a ou 1a pessoa). */
+    void look(float dx, float dy) {
+        yaw -= dx * 0.2f;
+        float np = pitch + dy * 0.2f;
+        if (np < -50f) np = -50f;
+        if (np > 60f) np = 60f;
+        pitch = np;
     }
 
     void drag(float dx, float dy) {

@@ -21,6 +21,8 @@ final class HudOverlay {
 
     static void attach(final Activity a, final FpsMeter meter) {
         copies = 1;
+        Player.I.firstPerson = false;
+        OrbitCam.I.pitch = 20f;
         final TextView tv = new TextView(a);
         tv.setTextColor(0xFFFFFF66);
         tv.setTextSize(13f);
@@ -45,6 +47,20 @@ final class HudOverlay {
         a.addContentView(b, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.START));
+
+        final Button cam = new Button(a);
+        cam.setText("Camera: 3a pessoa");
+        cam.setOnClickListener(v -> {
+            boolean fp = !Player.I.firstPerson;
+            Player.I.firstPerson = fp;
+            OrbitCam.I.pitch = fp ? 0f : 20f;
+            cam.setText(fp ? "Camera: 1a pessoa" : "Camera: 3a pessoa");
+        });
+        FrameLayout.LayoutParams lc = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        lc.leftMargin = 330;
+        a.addContentView(cam, lc);
 
         final Handler h = new Handler(Looper.getMainLooper());
         h.post(new Runnable() {

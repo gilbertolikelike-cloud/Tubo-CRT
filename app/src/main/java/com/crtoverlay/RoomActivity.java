@@ -26,7 +26,7 @@ import javax.microedition.khronos.opengles.GL10;
  */
 public class RoomActivity extends Activity {
 
-    static final String MODEL_ASSET = "Mesa_Cena_Leitura.bbmodel";
+    static final String MODEL_ASSET = "Quarto_Realista.bbmodel";
 
     private GLSurfaceView glView;
     private final FpsMeter meter = new FpsMeter();
@@ -38,8 +38,7 @@ public class RoomActivity extends Activity {
         glView.setEGLContextClientVersion(2);
         glView.setRenderer(new SceneRenderer(this, meter));
         glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
-        touch = new OrbitCam.Touch(this);
-        glView.setOnTouchListener((v, e) -> touch.handle(e));
+        glView.setOnTouchListener(new GameInput());
         setContentView(glView);
         HudOverlay.attach(this, meter);
     }
@@ -103,6 +102,14 @@ public class RoomActivity extends Activity {
         private float[][] world;
         private boolean ready = false;
         private long startNs;
+        private long lastNs;
+        private BbScene pScene;
+        private final List<Draw> pStatic = new ArrayList<>();
+        private Draw[][] pDraws;
+        private float[][] pWorld;
+        private float[] pRest, pSwing;
+        private int pHead = -1;
+        private final float[] pBase = new float[16];
 
         private final float[] proj = new float[16];
         private final float[] view = new float[16];
@@ -211,6 +218,9 @@ public class RoomActivity extends Activity {
                     if (!list.isEmpty()) groupDraws[i] = list.toArray(new Draw[0]);
                 }
                 startNs = System.nanoTime();
+                lastNs = startNs;
+                Player.load(act);
+                buildPlayer();
                 ready = true;
                 meter.reset();
                 Log.i("RoomActivity", "cena carregada: " + scene.triangleCount + " triangulos, "
@@ -220,6 +230,84 @@ public class RoomActivity extends Activity {
                 final String msg = String.valueOf(t.getMessage());
                 act.runOnUiThread(() -> Toast.makeText(act,
                         "Erro ao carregar o quarto: " + msg, Toast.LENGTH_LONG).show());
+            }
+        }
+
+        /** Personagem do Blockbench: cada grupo vira um osso que o codigo movimenta ao andar. */
+        private void buildPlayer() throws Exception {
+            pScene = BbScene.load(act, "Personagem_T_pose.bbmodel", true);
+            int[] tex = new int[pScene.textures.size()];
+            for (int i = 0; i < tex.length; i++) {
+                tex[i] = uploadTexture(pScene.textures.get(i));
+                pScene.textures.get(i).recycle();
+            }
+            pStatic.clear();
+            for (BbScene.Batch b : pScene.staticBatches) pStatic.add(makeDraw(b, tex[b.texture]));
+            int n = pScene.groups.size();
+            pDraws = new Draw[n][];
+            pWorld = new float[n][16];
+            pRest = new float[n];
+            pSwing = new float[n];
+            pHead = -1;
+            for (int i = 0; i < n; i++) {
+                BbScene.Group g = pScene.groups.get(i);
+                String nm = g.name;
+                if (nm.equals("Braco_D")) {
+                    pRest[i] = 80f;
+                    pSwing[i] = 1f;
+                } else if (nm.equals("Braco_E")) {
+                    pRest[i] = -80f;
+                    pSwing[i] = -1f;
+                } else if (nm.equals("Perna_D")) {
+                    pSwing[i] = -1f;
+                } else if (nm.equals("Perna_E")) {
+                    pSwing[i] = 1f;
+                } else if (nm.equals("Cabeca")) {
+                    pHead = i;
+                }
+                if (g.batches == null) continue;
+                List<Draw> list = new ArrayList<>();
+                for (BbScene.Batch b : g.batches) {
+                    if (b != null && b.floats > 0) list.add(makeDraw(b, tex[b.texture]));
+                }
+                if (!list.isEmpty()) pDraws[i] = list.toArray(new Draw[0]);
+            }
+        }
+
+        private void drawPlayer() {
+            Player pl = Player.I;
+            Matrix.setIdentityM(pBase, 0);
+            Matrix.translateM(pBase, 0, pl.x, 0f, pl.z);
+            Matrix.rotateM(pBase, 0, pl.heading, 0f, 1f, 0f);
+            float sw = (float) Math.sin(pl.phase) * 40f * pl.walk;
+            List<BbScene.Group> gs = pScene.groups;
+            for (int i = 0; i < gs.size(); i++) {
+                BbScene.Group g = gs.get(i);
+                float[] w = pWorld[i];
+                float[] pw = g.parent != null ? pWorld[g.parent.index] : pBase;
+                if (pRest[i] == 0f && pSwing[i] == 0f) {
+                    System.arraycopy(pw, 0, w, 0, 16);
+                } else {
+                    Matrix.setIdentityM(local, 0);
+                    Matrix.translateM(local, 0, g.ox, g.oy, g.oz);
+                    Matrix.rotateM(local, 0, sw * pSwing[i], 1f, 0f, 0f);
+                    Matrix.rotateM(local, 0, pRest[i], 0f, 0f, 1f);
+                    Matrix.translateM(local, 0, -g.ox, -g.oy, -g.oz);
+                    Matrix.multiplyMM(w, 0, pw, 0, local, 0);
+                }
+            }
+            Matrix.multiplyMM(mvp, 0, vp, 0, pBase, 0);
+            GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
+            GLES20.glUniformMatrix4fv(locModel, 1, false, pBase, 0);
+            for (int i = 0; i < pStatic.size(); i++) drawList(pStatic.get(i));
+            for (int i = 0; i < pDraws.length; i++) {
+                Draw[] ds = pDraws[i];
+                if (ds == null) continue;
+                if (i == pHead && pl.firstPerson) continue;
+                Matrix.multiplyMM(mvp, 0, vp, 0, pWorld[i], 0);
+                GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
+                GLES20.glUniformMatrix4fv(locModel, 1, false, pWorld[i], 0);
+                for (int j = 0; j < ds.length; j++) drawList(ds[j]);
             }
         }
 
@@ -272,14 +360,31 @@ public class RoomActivity extends Activity {
                 return;
             }
             int copies = HudOverlay.copies;
-            meter.setInfo("NOSSO (OpenGL ES)", scene.triangleCount * copies);
+            meter.setInfo("JOGO TESTE (nosso)", scene.triangleCount * copies);
 
             double sec = (System.nanoTime() - startNs) / 1e9;
             updatePose((float) (sec % scene.length));
 
+            long nowNs = System.nanoTime();
+            float dt = Math.min((nowNs - lastNs) / 1e9f, 0.05f);
+            lastNs = nowNs;
             OrbitCam c = OrbitCam.I;
-            c.eye(eye);
-            Matrix.setLookAtM(view, 0, eye[0], eye[1], eye[2], c.tx, c.ty, c.tz, 0f, 1f, 0f);
+            Player pl = Player.I;
+            pl.update(dt, GameInput.joyX, GameInput.joyY, c.yaw);
+            double yr = Math.toRadians(c.yaw), pr = Math.toRadians(c.pitch);
+            if (pl.firstPerson) {
+                float ex = pl.x, ey = 21f, ez = pl.z;
+                Matrix.setLookAtM(view, 0, ex, ey, ez,
+                        ex - (float) (Math.sin(yr) * Math.cos(pr)),
+                        ey - (float) Math.sin(pr),
+                        ez - (float) (Math.cos(yr) * Math.cos(pr)), 0f, 1f, 0f);
+            } else {
+                float ty = 11f;
+                float ex = pl.x + c.dist * (float) (Math.sin(yr) * Math.cos(pr));
+                float ey = Math.max(ty + c.dist * (float) Math.sin(pr), 2f);
+                float ez = pl.z + c.dist * (float) (Math.cos(yr) * Math.cos(pr));
+                Matrix.setLookAtM(view, 0, ex, ey, ez, pl.x, ty, pl.z, 0f, 1f, 0f);
+            }
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0);
 
             GLES20.glUseProgram(program);
@@ -308,6 +413,7 @@ public class RoomActivity extends Activity {
                     for (int j = 0; j < ds.length; j++) drawList(ds[j]);
                 }
             }
+            drawPlayer();
             GLES20.glDisableVertexAttribArray(locPos);
             GLES20.glDisableVertexAttribArray(locNor);
             GLES20.glDisableVertexAttribArray(locUv);

@@ -307,3 +307,17 @@ Esta parte foi começada em OUTRA conversa com o Claude (outro celular/chat). Qu
 - RISCOS CONHECIDOS DO B: sem compilador, pode dar erro de build (colar o log). Cores podem sair um pouco diferentes (gamma do jME e luz em face de trás). Se o B quebrar o build, o A continua valendo (é só o zip A).
 - COMO LER O RESULTADO: comparar "CPU ms/quadro" e "pior FPS" nas cargas x1, x4 e x16, nos dois aparelhos (A9 e J6+), e a RAM. Menor CPU ms e FPS que segura no x16 = mais otimizado. Tamanho do APK também conta (A não leva jMonkey).
 - Próximo: decidir o motor pelo resultado; depois janela dinâmica (céu pela hora real + Open-Meteo na peça VIDEO_JANELA), câmera por pontos (mesa/porta/janela), NPC modular e zap.
+
+## Atualização 29 (v3.4) — PROTÓTIPO DE JOGO: ANDAR + 1ª/3ª PESSOA
+- DECISÃO: ficamos com o renderizador NOSSO (OpenGL ES). No teste x16 (153 mil triângulos) ele segurou 60 FPS e o jMonkey caiu para 29, e o nosso gasta ~20 MB a menos de RAM. O app jME pode ser desinstalado; o código jMonkey NÃO está mais no projeto.
+- NOVO Player.java: boneco de cubos (cabeça, tronco, 2 braços, 2 pernas, paleta de 4 cores criada no código) com posição, direção, animação de andar e colisão simples (paredes do quarto + retângulo da mesa/cadeira; as caixas "colisao_" do modelo novo entram depois).
+- NOVO GameInput.java: metade ESQUERDA da tela = joystick (onde o dedo desce), metade DIREITA = girar a câmera.
+- Botão "Camera: 3a/1a pessoa" (HudOverlay): 3ª pessoa segue o boneco por trás; 1ª pessoa fica na altura dos olhos (y=17) e esconde a cabeça. Botão "Carga" e contador de FPS continuam.
+- Modelos novos recebidos, ainda NÃO usados: Personagem_T_pose.bbmodel e Quarto_Realista.bbmodel.
+
+## Atualização 30 (v3.5) — JOGAVEL COM OS MODELOS NOVOS
+- Quarto agora é o Quarto_Realista.bbmodel (1.427 peças, 20,9 mil triângulos, 7 texturas, 108 grupos: banheiro, cama, sofá, estante, aparador com capacete, PC gamer...). Animação tocada: "cena_completa". O grupo "Sombras_e_luz" (decals com transparência) está IGNORADO por enquanto (o renderizador só descarta alfa, não mistura); precisa de blending para voltar.
+- O jogador é o Personagem_T_pose.bbmodel (cada grupo vira osso: Cabeca, Braco_D/E (+Mao), Perna_D/E (+Pe), Tronco, Quadril). T-pose: o código baixa os braços (Rz +-80 graus) e balança braços/pernas em oposição ao andar. Na 1ª pessoa a cabeça some e a câmera fica em y=21. Frente do personagem = +Z.
+- BbScene.load(ctx, asset, allDynamic): com allDynamic=true todo grupo ganha lotes próprios (usado no personagem).
+- COLISÃO: assets/colisoes.json foi GERADO por script a partir dos grupos do quarto (paredes por peça, móveis por grupo, 42 caixas, limites do piso e ponto de partida). Quando o Gilberto criar cubos "colisao_" no Blockbench, trocar este arquivo por leitura direta do modelo. Raio do boneco = 2,5.
+- Piso do quarto: x -64..64, z -52..37 (grande). Câmera 3ª pessoa: dist 55, alvo y=11.
