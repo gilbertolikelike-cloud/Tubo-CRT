@@ -341,3 +341,12 @@ Esta parte foi começada em OUTRA conversa com o Claude (outro celular/chat). Qu
 - IMPORTANTE (conteúdo): o modelo da Fernanda contém um grupo de anatomia explícita (Anatomia_vulva_adulta) e seios nus por baixo de sutiã/calcinha (peças sutia_pequeno e calcinha_pequena). Decisão do projeto: o jogo é IMPLÍCITO. O app IGNORA o grupo Anatomia_vulva_adulta (BbScene) e mostra a personagem com a roupa íntima modelada. Não reativar. Sugestão: criar roupas (camiseta, short...) como grupos separados.
 - Botão PULAR (canto direito): sobe e cai com gravidade; sem colisão por cima de móveis ainda. Câmera agora cicla 3a -> 1a -> LIVRE: na livre a câmera voa (joystick move, dedo direito gira) e os personagens ficam parados.
 - Corrida do homem: joystick até o fim = 1,6x de velocidade (balanço procedural do código).
+
+## Atualização 34 (v3.9) — IMPORTADOR DE PERSONAGENS (o Gilberto tem ~10)
+- Motivo: o Gilberto tem 10 personagens e quer importar SOZINHO, sem gastar o limite de uso da conversa.
+- Botão "Importar personagem" (canto superior direito do quarto): abre o seletor de arquivos do Android (ACTION_OPEN_DOCUMENT, sem permissão extra), copia o .bbmodel para files/chars/ (pasta privada do app) e recria a tela (recreate()). Botão "Apagar este" apaga o personagem IMPORTADO que está sendo controlado (os de fábrica, Homem e Fernanda, não apagam).
+- Lista dinâmica: Player.ALL / NAMES / FILES; Player.setRoster(); a troca (botão "Personagem") percorre todos. Nome = nome do arquivo. Posições iniciais em grade (20 unidades) a partir do spawn.
+- Cada importado é escalado AUTOMATICAMENTE para ~22 unidades de altura e apoiado no chão (CharRender targetHeight). Se tiver animação (keyframes) toca a primeira animação ("cena_completa" se existir); senão usa o balanço procedural, que depende dos nomes Braco_D/Braco_E/Perna_D/Perna_E. Aviso (Toast) se passar de 80 mil triângulos. Arquivo inválido: aviso e é apagado.
+- DESEMPENHO: só desenha os personagens a menos de 45 unidades do controlado (os outros ficam "escondidos" longe, mas existem).
+- CONTEÚDO: BbScene ignora qualquer grupo cujo nome contenha anatomia/vulva/genital/penis (jogo IMPLÍCITO). Isso vale para importados também. Não reativar.
+- Pendente: tocar animação POR NOME (idle/andar/correr/pular) quando os modelos tiverem; pular não passa por cima de móveis; joystick desenhado; sombras com alfa; janela dinâmica.

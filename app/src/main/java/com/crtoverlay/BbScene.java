@@ -312,8 +312,10 @@ final class BbScene {
                 JSONObject def = grpMap.get(uuid);
                 // decals com transparencia e o personagem sentado ficam de fora
                 String gname = def != null ? def.optString("name", "") : "";
+                String low = gname.toLowerCase(java.util.Locale.ROOT);
                 if (gname.equals("Sombras_e_luz") || gname.equals("Personagem") || gname.equals("Luz_do_abajur")
-                        || gname.equals("Anatomia_vulva_adulta")) continue;
+                        || low.contains("anatomia") || low.contains("vulva") || low.contains("genital")
+                        || low.contains("penis")) continue;
                 if (parent == null && skipTop.contains(gname)) continue;
                 Group g = new Group();
                 if (def != null) {
@@ -531,7 +533,7 @@ final class BbScene {
     }
 
     private static String readAsset(Context ctx, String name) throws Exception {
-        InputStream in = ctx.getAssets().open(name);
+        InputStream in = name.startsWith("/") ? new java.io.FileInputStream(name) : ctx.getAssets().open(name);
         ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 21);
         byte[] buf = new byte[65536];
         int n;

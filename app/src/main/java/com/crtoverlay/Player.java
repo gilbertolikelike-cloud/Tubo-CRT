@@ -15,11 +15,12 @@ import java.io.InputStream;
  */
 final class Player {
 
-    static final Player[] ALL = {new Player(), new Player()};
-    static final String[] NAMES = {"Homem", "Fernanda"};
+    static volatile Player[] ALL = {new Player(), new Player()};
+    static volatile String[] NAMES = {"Homem", "Fernanda"};
+    static volatile String[] FILES = {null, null};   // arquivo dos personagens importados (null = de fabrica)
     static volatile int active = 0;
     static volatile Player I = ALL[0];
-    static volatile boolean second = true;     // false se o 2o personagem nao carregou
+    static float spawnX = 0f, spawnZ = -24f;
     static volatile float switchT = 0f;        // 1 -> 0 durante a troca de personagem
 
     static volatile boolean firstPerson = false;
@@ -59,19 +60,41 @@ final class Player {
             }
             boxes = arr;
             JSONArray sp = o.getJSONArray("spawn");
-            ALL[0].x = (float) sp.getDouble(0);
-            ALL[0].z = (float) sp.getDouble(1);
-            ALL[1].x = ALL[0].x + 8f;
-            ALL[1].z = ALL[0].z;
+            spawnX = (float) sp.getDouble(0);
+            spawnZ = (float) sp.getDouble(1);
+            ALL[0].x = spawnX;
+            ALL[0].z = spawnZ;
+            ALL[1].x = spawnX + 8f;
+            ALL[1].z = spawnZ;
         } catch (Exception e) {
             Log.e("Player", "colisoes.json", e);
         }
     }
 
+    /** Define a lista de personagens (de fabrica + importados). Quem ja existia mantem a posicao. */
+    static void setRoster(String[] names, String[] files) {
+        Player[] arr = new Player[names.length];
+        for (int i = 0; i < arr.length; i++) {
+            if (i < ALL.length) {
+                arr[i] = ALL[i];
+            } else {
+                arr[i] = new Player();
+                arr[i].x = spawnX + 20f * (i % 4);
+                arr[i].z = spawnZ + 20f * (i / 4);
+            }
+        }
+        NAMES = names;
+        FILES = files;
+        ALL = arr;
+        if (active >= arr.length) active = 0;
+        I = ALL[active];
+    }
+
     /** Troca o personagem controlado (GTA, mas com camera que desliza). */
     static void switchNext() {
-        if (!second) return;
-        active = 1 - active;
+        int n = ALL.length;
+        if (n < 2) return;
+        active = (active + 1) % n;
         I = ALL[active];
         switchT = 1f;
     }

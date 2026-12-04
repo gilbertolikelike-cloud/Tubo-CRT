@@ -27,7 +27,7 @@ final class HudOverlay {
         a.addContentView(b, lp);
     }
 
-    static void attach(final Activity a, final FpsMeter meter) {
+    static void attach(final Activity a, final FpsMeter meter, final Runnable onImport, final Runnable onDelete) {
         copies = 1;
         Player.firstPerson = false;
         Player.freeCam = false;
@@ -100,11 +100,23 @@ final class HudOverlay {
         jump.setOnClickListener(v -> Player.I.jump());
         add(a, jump, Gravity.BOTTOM | Gravity.END, 0, 300);
 
+        final Button imp = new Button(a);
+        imp.setText("Importar personagem");
+        imp.setOnClickListener(v -> onImport.run());
+        add(a, imp, Gravity.TOP | Gravity.END, 0, 20);
+
+        final Button del = new Button(a);
+        del.setText("Apagar este");
+        del.setOnClickListener(v -> onDelete.run());
+        add(a, del, Gravity.TOP | Gravity.END, 0, 560);
+
         final Handler h = new Handler(Looper.getMainLooper());
         h.post(new Runnable() {
             @Override public void run() {
                 if (a.isFinishing() || a.isDestroyed()) return;
                 tv.setText(meter.text());
+                String[] nm = Player.NAMES;
+                who.setText("Personagem: " + nm[Math.min(Player.active, nm.length - 1)]);
                 h.postDelayed(this, 500);
             }
         });
