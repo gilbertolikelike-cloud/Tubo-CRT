@@ -334,3 +334,10 @@ Esta parte foi começada em OUTRA conversa com o Claude (outro celular/chat). Qu
 - colisoes.json refeito: sem as caixas da mesa deslocada e com a caixa da mesa nova.
 - QUANDO O GILBERTO ARRUMAR a mesa no Blockbench (dentro do Quarto_Realista), remover ROOM_SKIP_TOP, o append e voltar ao arquivo único.
 - Lembrete: a figura que aparece "sentada" na cadeira nos prints com colisão desligada é o BONECO DE JOGO que entrou na cadeira.
+
+## Atualização 33 (v3.8) — TROCA DE PERSONAGEM, PULO, CAMERA LIVRE E A FERNANDA
+- Dois personagens no quarto ao mesmo tempo (estilo GTA, mas sem roda): você controla um e o outro fica parado onde foi deixado. Botão "Personagem: Homem/Fernanda" troca; a câmera DESLIZA até o outro e faz um zoom-out suave (Player.switchT). Player.ALL[2], Player.active, Player.I (ativo). Se a Fernanda não carregar, aparece um aviso e a troca fica desativada (Player.second=false).
+- Fernanda_animada_v7.bbmodel (assets/Fernanda_animada.bbmodel): 120 peças, ~88 mil triângulos (pesada: Cabeca 49 peças, Mao_D/E 22 peças cada), 5 texturas, UMA animação "walk" (1 s, loop). O app toca a animação por keyframes: andando = walk; correndo (joystick no fim) = walk acelerado 1,7x; parada = o instante da walk em que as pernas ficam mais retas (idleT, calculado no carregamento); no ar = congela. Quando vierem "idle", "correr" e "pular" de verdade, trocar a lógica para tocar por nome.
+- IMPORTANTE (conteúdo): o modelo da Fernanda contém um grupo de anatomia explícita (Anatomia_vulva_adulta) e seios nus por baixo de sutiã/calcinha (peças sutia_pequeno e calcinha_pequena). Decisão do projeto: o jogo é IMPLÍCITO. O app IGNORA o grupo Anatomia_vulva_adulta (BbScene) e mostra a personagem com a roupa íntima modelada. Não reativar. Sugestão: criar roupas (camiseta, short...) como grupos separados.
+- Botão PULAR (canto direito): sobe e cai com gravidade; sem colisão por cima de móveis ainda. Câmera agora cicla 3a -> 1a -> LIVRE: na livre a câmera voa (joystick move, dedo direito gira) e os personagens ficam parados.
+- Corrida do homem: joystick até o fim = 1,6x de velocidade (balanço procedural do código).

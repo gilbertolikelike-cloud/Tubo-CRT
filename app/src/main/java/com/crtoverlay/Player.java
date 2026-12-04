@@ -9,16 +9,27 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
-/** Boneco controlavel (protótipo): posicao, direcao, animacao de andar e colisao simples. */
+/**
+ * Personagens controlaveis. Os DOIS ficam no quarto ao mesmo tempo (como no GTA): voce controla um,
+ * o outro fica parado onde foi deixado. O botao "Personagem" troca; a camera desliza e faz um zoom-out.
+ */
 final class Player {
 
-    static final Player I = new Player();
+    static final Player[] ALL = {new Player(), new Player()};
+    static final String[] NAMES = {"Homem", "Fernanda"};
+    static volatile int active = 0;
+    static volatile Player I = ALL[0];
+    static volatile boolean second = true;     // false se o 2o personagem nao carregou
+    static volatile float switchT = 0f;        // 1 -> 0 durante a troca de personagem
 
-    volatile boolean firstPerson = false;
-    volatile boolean noclip = false;   // atravessa tudo (para testes)
-    float x = 0f, z = -24f;
+    static volatile boolean firstPerson = false;
+    static volatile boolean freeCam = false;
+    static volatile boolean noclip = false;
+
+    float x = 0f, y = 0f, z = -24f, vy = 0f;
     float heading = 0f;   // graus; 0 = olhando para +Z
-    float phase = 0f;
+    float phase = 0f;     // balanco procedural (personagem sem animacao)
+    float animT = 0f;     // relogio da animacao (personagem animado)
     float walk = 0f;      // 0 parado .. 1 andando
 
     private static final float SPEED = 26f;
@@ -48,26 +59,48 @@ final class Player {
             }
             boxes = arr;
             JSONArray sp = o.getJSONArray("spawn");
-            I.x = (float) sp.getDouble(0);
-            I.z = (float) sp.getDouble(1);
+            ALL[0].x = (float) sp.getDouble(0);
+            ALL[0].z = (float) sp.getDouble(1);
+            ALL[1].x = ALL[0].x + 8f;
+            ALL[1].z = ALL[0].z;
         } catch (Exception e) {
             Log.e("Player", "colisoes.json", e);
         }
     }
 
-    /** jx: direita(+); jy: frente(+); camYaw: direcao da camera. */
-    void update(float dt, float jx, float jy, float camYaw) {
+    /** Troca o personagem controlado (GTA, mas com camera que desliza). */
+    static void switchNext() {
+        if (!second) return;
+        active = 1 - active;
+        I = ALL[active];
+        switchT = 1f;
+    }
+
+    void jump() {
+        if (y <= 0.01f && !freeCam) vy = 62f;
+    }
+
+    /** jx: direita(+); jy: frente(+); camYaw: direcao da camera; isActive: e o personagem controlado. */
+    void update(float dt, float jx, float jy, float camYaw, boolean isActive) {
+        // gravidade / pulo
+        y += vy * dt;
+        vy -= 190f * dt;
+        if (y < 0f) {
+            y = 0f;
+            vy = 0f;
+        }
         float len = (float) Math.sqrt(jx * jx + jy * jy);
         if (len > 0.12f) {
-            double y = Math.toRadians(camYaw);
-            float fx = (float) -Math.sin(y), fz = (float) -Math.cos(y);
-            float rx = (float) Math.cos(y), rz = (float) -Math.sin(y);
+            double yw = Math.toRadians(camYaw);
+            float fx = (float) -Math.sin(yw), fz = (float) -Math.cos(yw);
+            float rx = (float) Math.cos(yw), rz = (float) -Math.sin(yw);
             float mx = fx * jy + rx * jx, mz = fz * jy + rz * jx;
             float ml = (float) Math.sqrt(mx * mx + mz * mz);
             if (ml > 1e-4f) {
                 mx /= ml;
                 mz /= ml;
-                float sp = SPEED * Math.min(len, 1f) * dt;
+                boolean run = len > 0.9f;
+                float sp = SPEED * Math.min(len, 1f) * (run ? 1.6f : 1f) * dt;
                 move(mx * sp, 0f);
                 move(0f, mz * sp);
                 if (!firstPerson) {
@@ -78,13 +111,14 @@ final class Player {
                     if (diff < -step) diff = -step;
                     heading += diff;
                 }
+                animT += dt * Math.max(len, 0.5f) * (run ? 1.7f : 1f);
             }
             walk = Math.min(1f, walk + dt * 6f);
             phase += dt * 10f * Math.min(len, 1f);
         } else {
             walk = Math.max(0f, walk - dt * 6f);
         }
-        if (firstPerson) heading = camYaw + 180f;
+        if (firstPerson && isActive) heading = camYaw + 180f;
     }
 
     private void move(float dx, float dz) {

@@ -312,7 +312,8 @@ final class BbScene {
                 JSONObject def = grpMap.get(uuid);
                 // decals com transparencia e o personagem sentado ficam de fora
                 String gname = def != null ? def.optString("name", "") : "";
-                if (gname.equals("Sombras_e_luz") || gname.equals("Personagem") || gname.equals("Luz_do_abajur")) continue;
+                if (gname.equals("Sombras_e_luz") || gname.equals("Personagem") || gname.equals("Luz_do_abajur")
+                        || gname.equals("Anatomia_vulva_adulta")) continue;
                 if (parent == null && skipTop.contains(gname)) continue;
                 Group g = new Group();
                 if (def != null) {

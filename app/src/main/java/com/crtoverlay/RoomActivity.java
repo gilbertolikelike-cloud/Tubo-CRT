@@ -103,13 +103,11 @@ public class RoomActivity extends Activity {
         private boolean ready = false;
         private long startNs;
         private long lastNs;
-        private BbScene pScene;
-        private final List<Draw> pStatic = new ArrayList<>();
-        private Draw[][] pDraws;
-        private float[][] pWorld;
-        private float[] pRest, pSwing;
-        private int pHead = -1;
-        private final float[] pBase = new float[16];
+        private final CharRender[] chars = new CharRender[2];
+        private float camX = 0f, camZ = 0f;
+        private float fcx, fcy, fcz;
+        private float lastEx, lastEy, lastEz;
+        private boolean wasFree = false;
 
         private final float[] proj = new float[16];
         private final float[] view = new float[16];
@@ -222,7 +220,7 @@ public class RoomActivity extends Activity {
                 startNs = System.nanoTime();
                 lastNs = startNs;
                 Player.load(act);
-                buildPlayer();
+                buildChars();
                 ready = true;
                 meter.reset();
                 Log.i("RoomActivity", "cena carregada: " + scene.triangleCount + " triangulos, "
@@ -235,81 +233,149 @@ public class RoomActivity extends Activity {
             }
         }
 
-        /** Personagem do Blockbench: cada grupo vira um osso que o codigo movimenta ao andar. */
-        private void buildPlayer() throws Exception {
-            pScene = BbScene.load(act, "Personagem_T_pose.bbmodel", true);
-            int[] tex = new int[pScene.textures.size()];
-            for (int i = 0; i < tex.length; i++) {
-                tex[i] = uploadTexture(pScene.textures.get(i));
-                pScene.textures.get(i).recycle();
-            }
-            pStatic.clear();
-            for (BbScene.Batch b : pScene.staticBatches) pStatic.add(makeDraw(b, tex[b.texture]));
-            int n = pScene.groups.size();
-            pDraws = new Draw[n][];
-            pWorld = new float[n][16];
-            pRest = new float[n];
-            pSwing = new float[n];
-            pHead = -1;
-            for (int i = 0; i < n; i++) {
-                BbScene.Group g = pScene.groups.get(i);
-                String nm = g.name;
-                if (nm.equals("Braco_D")) {
-                    pRest[i] = 80f;
-                    pSwing[i] = 1f;
-                } else if (nm.equals("Braco_E")) {
-                    pRest[i] = -80f;
-                    pSwing[i] = -1f;
-                } else if (nm.equals("Perna_D")) {
-                    pSwing[i] = -1f;
-                } else if (nm.equals("Perna_E")) {
-                    pSwing[i] = 1f;
-                } else if (nm.equals("Cabeca")) {
-                    pHead = i;
-                }
-                if (g.batches == null) continue;
-                List<Draw> list = new ArrayList<>();
-                for (BbScene.Batch b : g.batches) {
-                    if (b != null && b.floats > 0) list.add(makeDraw(b, tex[b.texture]));
-                }
-                if (!list.isEmpty()) pDraws[i] = list.toArray(new Draw[0]);
+        private void buildChars() throws Exception {
+            chars[0] = new CharRender("Personagem_T_pose.bbmodel", false);
+            try {
+                chars[1] = new CharRender("Fernanda_animada.bbmodel", true);
+                Player.second = true;
+            } catch (Throwable t) {
+                Log.e("RoomActivity", "Fernanda nao carregou", t);
+                chars[1] = null;
+                Player.second = false;
+                final String msg = String.valueOf(t.getMessage());
+                act.runOnUiThread(() -> Toast.makeText(act,
+                        "Fernanda nao carregou: " + msg, Toast.LENGTH_LONG).show());
             }
         }
 
-        private void drawPlayer() {
-            Player pl = Player.I;
-            Matrix.setIdentityM(pBase, 0);
-            Matrix.translateM(pBase, 0, pl.x, 0f, pl.z);
-            Matrix.rotateM(pBase, 0, pl.heading, 0f, 1f, 0f);
-            float sw = (float) Math.sin(pl.phase) * 40f * pl.walk;
-            List<BbScene.Group> gs = pScene.groups;
-            for (int i = 0; i < gs.size(); i++) {
-                BbScene.Group g = gs.get(i);
-                float[] w = pWorld[i];
-                float[] pw = g.parent != null ? pWorld[g.parent.index] : pBase;
-                if (pRest[i] == 0f && pSwing[i] == 0f) {
-                    System.arraycopy(pw, 0, w, 0, 16);
-                } else {
-                    Matrix.setIdentityM(local, 0);
-                    Matrix.translateM(local, 0, g.ox, g.oy, g.oz);
-                    Matrix.rotateM(local, 0, sw * pSwing[i], 1f, 0f, 0f);
-                    Matrix.rotateM(local, 0, pRest[i], 0f, 0f, 1f);
-                    Matrix.translateM(local, 0, -g.ox, -g.oy, -g.oz);
-                    Matrix.multiplyMM(w, 0, pw, 0, local, 0);
+        private void drawChars() {
+            for (int i = 0; i < chars.length; i++) {
+                if (chars[i] == null) continue;
+                chars[i].draw(Player.ALL[i], i == Player.active && Player.firstPerson);
+            }
+        }
+
+        /** Um personagem do Blockbench: cada grupo vira um osso. Animado (keyframes) ou balanco do codigo. */
+        private final class CharRender {
+            private final boolean animated;
+            private final BbScene sc;
+            private final List<Draw> stat = new ArrayList<>();
+            private final Draw[][] draws;
+            private final float[][] world;
+            private final float[] rest, swing;
+            private int head = -1;
+            private float idleT = 0f;
+            private final float[] base = new float[16];
+            private final float[] r = new float[3], p = new float[3], s = new float[3];
+
+            CharRender(String asset, boolean animated) throws Exception {
+                this.animated = animated;
+                sc = BbScene.load(act, asset, true);
+                int[] tex = new int[sc.textures.size()];
+                for (int i = 0; i < tex.length; i++) {
+                    tex[i] = uploadTexture(sc.textures.get(i));
+                    sc.textures.get(i).recycle();
+                }
+                for (BbScene.Batch b : sc.staticBatches) stat.add(makeDraw(b, tex[b.texture]));
+                int n = sc.groups.size();
+                draws = new Draw[n][];
+                world = new float[n][16];
+                rest = new float[n];
+                swing = new float[n];
+                for (int i = 0; i < n; i++) {
+                    BbScene.Group g = sc.groups.get(i);
+                    String nm = g.name;
+                    if (!animated) {
+                        if (nm.equals("Braco_D")) {
+                            rest[i] = 80f;
+                            swing[i] = 1f;
+                        } else if (nm.equals("Braco_E")) {
+                            rest[i] = -80f;
+                            swing[i] = -1f;
+                        } else if (nm.equals("Perna_D")) {
+                            swing[i] = -1f;
+                        } else if (nm.equals("Perna_E")) {
+                            swing[i] = 1f;
+                        }
+                    }
+                    if (nm.equals("Cabeca")) head = i;
+                    if (g.batches == null) continue;
+                    List<Draw> list = new ArrayList<>();
+                    for (BbScene.Batch b : g.batches) {
+                        if (b != null && b.floats > 0) list.add(makeDraw(b, tex[b.texture]));
+                    }
+                    if (!list.isEmpty()) draws[i] = list.toArray(new Draw[0]);
+                }
+                if (animated) {
+                    // parado = instante da animacao em que as pernas ficam mais retas
+                    float best = 1e9f;
+                    for (int k = 0; k < 32; k++) {
+                        float t = sc.length * k / 32f;
+                        float sum = 0f;
+                        for (BbScene.Group g : sc.groups) {
+                            if (g.animated && (g.name.equals("Perna_D") || g.name.equals("Perna_E"))) {
+                                g.pose(t, r, p, s);
+                                sum += Math.abs(r[0]);
+                            }
+                        }
+                        if (sum < best) {
+                            best = sum;
+                            idleT = t;
+                        }
+                    }
                 }
             }
-            Matrix.multiplyMM(mvp, 0, vp, 0, pBase, 0);
-            GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
-            GLES20.glUniformMatrix4fv(locModel, 1, false, pBase, 0);
-            for (int i = 0; i < pStatic.size(); i++) drawList(pStatic.get(i));
-            for (int i = 0; i < pDraws.length; i++) {
-                Draw[] ds = pDraws[i];
-                if (ds == null) continue;
-                if (i == pHead && pl.firstPerson) continue;
-                Matrix.multiplyMM(mvp, 0, vp, 0, pWorld[i], 0);
+
+            void draw(Player pl, boolean hideHead) {
+                Matrix.setIdentityM(base, 0);
+                Matrix.translateM(base, 0, pl.x, pl.y, pl.z);
+                Matrix.rotateM(base, 0, pl.heading, 0f, 1f, 0f);
+                float t = 0f, sw = 0f;
+                if (animated) {
+                    boolean idle = pl.walk < 0.05f && pl.y < 0.01f;
+                    t = idle ? idleT : (pl.animT % sc.length);
+                } else {
+                    sw = (float) Math.sin(pl.phase) * 40f * pl.walk;
+                }
+                List<BbScene.Group> gs = sc.groups;
+                for (int i = 0; i < gs.size(); i++) {
+                    BbScene.Group g = gs.get(i);
+                    float[] w = world[i];
+                    float[] pw = g.parent != null ? world[g.parent.index] : base;
+                    if (animated && g.animated) {
+                        g.pose(t, r, p, s);
+                        Matrix.setIdentityM(local, 0);
+                        Matrix.translateM(local, 0, g.ox + p[0], g.oy + p[1], g.oz + p[2]);
+                        Matrix.rotateM(local, 0, r[2], 0f, 0f, 1f);
+                        Matrix.rotateM(local, 0, r[1], 0f, 1f, 0f);
+                        Matrix.rotateM(local, 0, r[0], 1f, 0f, 0f);
+                        Matrix.scaleM(local, 0, s[0], s[1], s[2]);
+                        Matrix.translateM(local, 0, -g.ox, -g.oy, -g.oz);
+                        Matrix.multiplyMM(w, 0, pw, 0, local, 0);
+                    } else if (!animated && (rest[i] != 0f || swing[i] != 0f)) {
+                        Matrix.setIdentityM(local, 0);
+                        Matrix.translateM(local, 0, g.ox, g.oy, g.oz);
+                        Matrix.rotateM(local, 0, sw * swing[i], 1f, 0f, 0f);
+                        Matrix.rotateM(local, 0, rest[i], 0f, 0f, 1f);
+                        Matrix.translateM(local, 0, -g.ox, -g.oy, -g.oz);
+                        Matrix.multiplyMM(w, 0, pw, 0, local, 0);
+                    } else {
+                        System.arraycopy(pw, 0, w, 0, 16);
+                    }
+                }
+                Matrix.multiplyMM(mvp, 0, vp, 0, base, 0);
                 GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
-                GLES20.glUniformMatrix4fv(locModel, 1, false, pWorld[i], 0);
-                for (int j = 0; j < ds.length; j++) drawList(ds[j]);
+                GLES20.glUniformMatrix4fv(locModel, 1, false, base, 0);
+                for (int i = 0; i < stat.size(); i++) drawList(stat.get(i));
+                for (int i = 0; i < draws.length; i++) {
+                    Draw[] ds = draws[i];
+                    if (ds == null) continue;
+                    if (i == head && hideHead) continue;
+                    Matrix.multiplyMM(mvp, 0, vp, 0, world[i], 0);
+                    GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
+                    GLES20.glUniformMatrix4fv(locModel, 1, false, world[i], 0);
+                    for (int j = 0; j < ds.length; j++) drawList(ds[j]);
+                }
             }
         }
 
@@ -371,21 +437,58 @@ public class RoomActivity extends Activity {
             float dt = Math.min((nowNs - lastNs) / 1e9f, 0.05f);
             lastNs = nowNs;
             OrbitCam c = OrbitCam.I;
+            for (int i = 0; i < 2; i++) {
+                boolean act0 = i == Player.active && !Player.freeCam;
+                Player.ALL[i].update(dt, act0 ? GameInput.joyX : 0f, act0 ? GameInput.joyY : 0f,
+                        c.yaw, i == Player.active);
+            }
             Player pl = Player.I;
-            pl.update(dt, GameInput.joyX, GameInput.joyY, c.yaw);
+            if (Player.switchT > 0f) Player.switchT = Math.max(0f, Player.switchT - dt * 1.1f);
             double yr = Math.toRadians(c.yaw), pr = Math.toRadians(c.pitch);
-            if (pl.firstPerson) {
-                float ex = pl.x, ey = 21f, ez = pl.z;
-                Matrix.setLookAtM(view, 0, ex, ey, ez,
-                        ex - (float) (Math.sin(yr) * Math.cos(pr)),
-                        ey - (float) Math.sin(pr),
-                        ez - (float) (Math.cos(yr) * Math.cos(pr)), 0f, 1f, 0f);
+            float fdx = (float) (-Math.sin(yr) * Math.cos(pr));
+            float fdy = (float) -Math.sin(pr);
+            float fdz = (float) (-Math.cos(yr) * Math.cos(pr));
+            if (Player.freeCam) {
+                if (!wasFree) {
+                    fcx = lastEx;
+                    fcy = lastEy;
+                    fcz = lastEz;
+                    wasFree = true;
+                }
+                float sp = 45f * dt;
+                float rx = (float) Math.cos(yr), rz = (float) -Math.sin(yr);
+                fcx += (fdx * GameInput.joyY + rx * GameInput.joyX) * sp;
+                fcy += fdy * GameInput.joyY * sp;
+                fcz += (fdz * GameInput.joyY + rz * GameInput.joyX) * sp;
+                Matrix.setLookAtM(view, 0, fcx, fcy, fcz, fcx + fdx, fcy + fdy, fcz + fdz, 0f, 1f, 0f);
+                lastEx = fcx;
+                lastEy = fcy;
+                lastEz = fcz;
+            } else if (Player.firstPerson) {
+                wasFree = false;
+                camX = pl.x;
+                camZ = pl.z;
+                float ex = pl.x, ey = pl.y + 21f, ez = pl.z;
+                Matrix.setLookAtM(view, 0, ex, ey, ez, ex + fdx, ey + fdy, ez + fdz, 0f, 1f, 0f);
+                lastEx = ex;
+                lastEy = ey;
+                lastEz = ez;
             } else {
-                float ty = 11f;
-                float ex = pl.x + c.dist * (float) (Math.sin(yr) * Math.cos(pr));
-                float ey = Math.max(ty + c.dist * (float) Math.sin(pr), 2f);
-                float ez = pl.z + c.dist * (float) (Math.cos(yr) * Math.cos(pr));
-                Matrix.setLookAtM(view, 0, ex, ey, ez, pl.x, ty, pl.z, 0f, 1f, 0f);
+                wasFree = false;
+                float k = Math.min(1f, dt * (Player.switchT > 0f ? 3f : 12f));
+                camX += (pl.x - camX) * k;
+                camZ += (pl.z - camZ) * k;
+                float zoom = 1f;
+                if (Player.switchT > 0f) zoom += 0.9f * (float) Math.sin(Math.PI * (1f - Player.switchT));
+                float d = c.dist * zoom;
+                float ty = 11f + pl.y * 0.6f;
+                float ex = camX + d * (float) (Math.sin(yr) * Math.cos(pr));
+                float ey = Math.max(ty + d * (float) Math.sin(pr), 2f);
+                float ez = camZ + d * (float) (Math.cos(yr) * Math.cos(pr));
+                Matrix.setLookAtM(view, 0, ex, ey, ez, camX, ty, camZ, 0f, 1f, 0f);
+                lastEx = ex;
+                lastEy = ey;
+                lastEz = ez;
             }
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0);
 
@@ -415,7 +518,7 @@ public class RoomActivity extends Activity {
                     for (int j = 0; j < ds.length; j++) drawList(ds[j]);
                 }
             }
-            drawPlayer();
+            drawChars();
             GLES20.glDisableVertexAttribArray(locPos);
             GLES20.glDisableVertexAttribArray(locNor);
             GLES20.glDisableVertexAttribArray(locUv);
