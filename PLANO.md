@@ -368,3 +368,7 @@ Feedback: jogo demora para entrar; animação do v17 "bugada"; ao minimizar os p
 - DEMORA PARA ENTRAR: o quarto abre primeiro; os personagens entram UM POR QUADRO (fila wanted/stepLoad), com aviso "Carregando X...". android:largeHeap="true" no manifest (modelos de ~10 MB estouravam o heap).
 - ANIMAÇÃO: (1) agora considera a ROTAÇÃO BASE dos grupos do Blockbench (Group.gx/gy/gz, hasBase) somada à da animação (antes era ignorada); (2) novo botão "Eixos" cicla 4 convenções de rotação (padrão ZYX com sinais -,-,+ / sinais + / ordem XYZ / XYZ com sinais +) para o Gilberto achar a certa SEM nova build. Pedir a ele qual preset ficou certo e fixar como padrão. Não suportado ainda: interpolação bezier (cai em linear), expressões Molang, data_points[1] (pre/post).
 - Pendente: GLB/GLTF (props estáticos primeiro), joystick desenhado, janela dinâmica, sombras com alfa.
+
+## Atualização 37 (v3.12) — CONVENÇÃO DE EIXOS DEFINIDA
+- Teste do Gilberto no aparelho com o botão "Eixos": "padrao" (sinais -,-,+, ordem ZYX) = BUGADO; "sinais +" = CERTO; "ordem XYZ" (sinais -,-,+) = BUGADO; "XYZ + sinais +" = CERTO. Conclusão: o problema eram os SINAIS; a ordem não importou nos testes (ZYX mantida, que é a do Blockbench).
+- Novo padrão: ROT_SIGN = {1,1,1} e POS_SIGN = {1,1,1} (a posição X passou a ser tratada igual, sem espelhar; NÃO testada separadamente), preset inicial = 1 ("sinais +"). O botão "Eixos" continua para novos testes. O quarto (animações da cena) também passa a usar esses sinais.

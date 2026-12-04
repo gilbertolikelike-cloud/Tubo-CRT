@@ -32,9 +32,10 @@ import java.util.Map;
 final class BbScene {
 
     /** Se a animacao sair espelhada no aparelho, e so mexer nestes sinais. */
-    static final float[] ROT_SIGN = {-1f, -1f, 1f};
+    // Teste do Gilberto no aparelho: sinais + funcionam (os sinais -,-,+ deixavam a animacao errada)
+    static final float[] ROT_SIGN = {1f, 1f, 1f};
     static volatile boolean xyzOrder = false;
-    static volatile int preset = 0;
+    static volatile int preset = 1;
     static final String[] PRESET_NAMES = {"padrao", "sinais +", "ordem XYZ", "XYZ + sinais +"};
 
     /** Botao "Eixos" do jogo: testa outras convencoes de rotacao sem precisar de nova build. */
@@ -44,6 +45,7 @@ final class BbScene {
         ROT_SIGN[0] = plus ? 1f : -1f;
         ROT_SIGN[1] = plus ? 1f : -1f;
         ROT_SIGN[2] = 1f;
+        POS_SIGN[0] = plus ? 1f : -1f;
         xyzOrder = preset >= 2;
     }
 
@@ -59,7 +61,7 @@ final class BbScene {
             Matrix.rotateM(m, 0, rx, 1f, 0f, 0f);
         }
     }
-    static final float[] POS_SIGN = {-1f, 1f, 1f};
+    static final float[] POS_SIGN = {1f, 1f, 1f};
 
     /** Triangulos de uma textura: 8 floats por vertice (x, y, z, nx, ny, nz, u, v). */
     static final class Batch {
