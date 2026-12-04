@@ -3,6 +3,7 @@ package com.crtoverlay;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.opengl.Matrix;
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -32,6 +33,32 @@ final class BbScene {
 
     /** Se a animacao sair espelhada no aparelho, e so mexer nestes sinais. */
     static final float[] ROT_SIGN = {-1f, -1f, 1f};
+    static volatile boolean xyzOrder = false;
+    static volatile int preset = 0;
+    static final String[] PRESET_NAMES = {"padrao", "sinais +", "ordem XYZ", "XYZ + sinais +"};
+
+    /** Botao "Eixos" do jogo: testa outras convencoes de rotacao sem precisar de nova build. */
+    static void nextPreset() {
+        preset = (preset + 1) % 4;
+        boolean plus = preset == 1 || preset == 3;
+        ROT_SIGN[0] = plus ? 1f : -1f;
+        ROT_SIGN[1] = plus ? 1f : -1f;
+        ROT_SIGN[2] = 1f;
+        xyzOrder = preset >= 2;
+    }
+
+    /** Aplica a rotacao (graus) na ordem escolhida (padrao do Blockbench: Z, depois Y, depois X). */
+    static void rotate(float[] m, float rx, float ry, float rz) {
+        if (xyzOrder) {
+            Matrix.rotateM(m, 0, rx, 1f, 0f, 0f);
+            Matrix.rotateM(m, 0, ry, 0f, 1f, 0f);
+            Matrix.rotateM(m, 0, rz, 0f, 0f, 1f);
+        } else {
+            Matrix.rotateM(m, 0, rz, 0f, 0f, 1f);
+            Matrix.rotateM(m, 0, ry, 0f, 1f, 0f);
+            Matrix.rotateM(m, 0, rx, 1f, 0f, 0f);
+        }
+    }
     static final float[] POS_SIGN = {-1f, 1f, 1f};
 
     /** Triangulos de uma textura: 8 floats por vertice (x, y, z, nx, ny, nz, u, v). */
@@ -111,6 +138,8 @@ final class BbScene {
     static final class Group {
         String name = "?";
         String uuid = "";
+        float gx, gy, gz;        // rotacao base do grupo no Blockbench (graus)
+        boolean hasBase;
         int index;
         Group parent;
         float ox, oy, oz;
@@ -139,6 +168,11 @@ final class BbScene {
                 s[0] = tmp[0];
                 s[1] = tmp[1];
                 s[2] = tmp[2];
+            }
+            if (hasBase) {
+                r[0] += gx * ROT_SIGN[0];
+                r[1] += gy * ROT_SIGN[1];
+                r[2] += gz * ROT_SIGN[2];
             }
         }
     }
@@ -362,6 +396,13 @@ final class BbScene {
                         g.oy = (float) org.getDouble(1) + offY;
                         g.oz = (float) org.getDouble(2) + offZ;
                     }
+                }
+                JSONArray rr = def != null ? def.optJSONArray("rotation") : null;
+                if (rr != null && rr.length() >= 3) {
+                    g.gx = (float) anyNum(rr.opt(0));
+                    g.gy = (float) anyNum(rr.opt(1));
+                    g.gz = (float) anyNum(rr.opt(2));
+                    g.hasBase = g.gx != 0f || g.gy != 0f || g.gz != 0f;
                 }
                 g.parent = parent;
                 g.index = groups.size();

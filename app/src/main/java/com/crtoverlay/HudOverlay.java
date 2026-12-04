@@ -113,6 +113,14 @@ final class HudOverlay {
         zp.setOnClickListener(v -> OrbitCam.I.zoom(1.25f));
         add(a, zp, BL, 760, 0, 130);
 
+        final Button ax = new Button(a);
+        ax.setText("Eixos: " + BbScene.PRESET_NAMES[BbScene.preset]);
+        ax.setOnClickListener(v -> {
+            BbScene.nextPreset();
+            ax.setText("Eixos: " + BbScene.PRESET_NAMES[BbScene.preset]);
+        });
+        add(a, ax, BL, 1000, 0, 130);
+
         final Button jump = new Button(a);
         jump.setText("PULAR");
         jump.setTextSize(18f);
