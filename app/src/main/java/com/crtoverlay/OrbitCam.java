@@ -18,7 +18,8 @@ final class OrbitCam {
     volatile float dist = 55f;
     final float tx = 0f, ty = 16f, tz = 6f;
 
-    static final float FOV = 45f, NEAR = 5f, FAR = 700f;
+    static final float FOV = 45f, NEAR = 2f, FAR = 700f;
+    volatile float fov = 45f;   // zoom da 1a pessoa / camera livre
 
     void eye(float[] out) {
         double y = Math.toRadians(yaw);
@@ -48,11 +49,19 @@ final class OrbitCam {
         pitch = np;
     }
 
+    /** factor > 1 aproxima. 3a pessoa: distancia; 1a pessoa e camera livre: FOV. */
     void zoom(float factor) {
-        float nd = dist / factor;
-        if (nd < 25f) nd = 25f;
-        if (nd > 170f) nd = 170f;
-        dist = nd;
+        if (Player.firstPerson || Player.freeCam) {
+            float nf = fov / factor;
+            if (nf < 12f) nf = 12f;
+            if (nf > 85f) nf = 85f;
+            fov = nf;
+        } else {
+            float nd = dist / factor;
+            if (nd < 6f) nd = 6f;
+            if (nd > 170f) nd = 170f;
+            dist = nd;
+        }
     }
 
     /** Toque: um dedo gira, pinca aproxima/afasta. */

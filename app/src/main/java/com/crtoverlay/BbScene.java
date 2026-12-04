@@ -110,6 +110,7 @@ final class BbScene {
     /** Um grupo (osso) do Blockbench. */
     static final class Group {
         String name = "?";
+        String uuid = "";
         int index;
         Group parent;
         float ox, oy, oz;
@@ -146,6 +147,10 @@ final class BbScene {
     final List<Group> groups = new ArrayList<>();      // pais sempre antes dos filhos
     final List<Batch> staticBatches = new ArrayList<>();
     float length = 8f;
+    final List<String> animNames = new ArrayList<>();
+    private final List<Float> animLens = new ArrayList<>();
+    private final List<Map<String, JSONObject>> animSets = new ArrayList<>();
+    int defaultAnim = 0;
     int triangleCount = 0;
     float minX = 1e9f, minY = 1e9f, minZ = 1e9f;
     float maxX = -1e9f, maxY = -1e9f, maxZ = -1e9f;
@@ -213,20 +218,29 @@ final class BbScene {
 
         JSONArray an = root.optJSONArray("animations");
         if (an != null && an.length() > 0) {
-            JSONObject pick = an.getJSONObject(0);
+            int cena = -1, walkI = -1;
             for (int i = 0; i < an.length(); i++) {
                 JSONObject a = an.getJSONObject(i);
-                if ("cena_completa".equals(a.optString("name"))) pick = a;
-            }
-            s.length = (float) num(pick, "length", 8);
-            JSONObject ans = pick.optJSONObject("animators");
-            if (ans != null) {
-                Iterator<String> it = ans.keys();
-                while (it.hasNext()) {
-                    String k = it.next();
-                    s.animMap.put(k, ans.getJSONObject(k));
+                String nm = a.optString("name", "anim" + i);
+                s.animNames.add(nm);
+                s.animLens.add((float) num(a, "length", 8));
+                Map<String, JSONObject> set = new HashMap<>();
+                JSONObject ans = a.optJSONObject("animators");
+                if (ans != null) {
+                    Iterator<String> it = ans.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        set.put(k, ans.getJSONObject(k));
+                    }
                 }
+                s.animSets.add(set);
+                String low = nm.toLowerCase(java.util.Locale.ROOT);
+                if (nm.equals("cena_completa")) cena = i;
+                else if (walkI < 0 && (low.contains("walk") || low.contains("andar"))) walkI = i;
             }
+            s.defaultAnim = cena >= 0 ? cena : (walkI >= 0 ? walkI : 0);
+            s.length = s.animLens.get(s.defaultAnim);
+            s.animMap.putAll(s.animSets.get(s.defaultAnim));
         }
 
         s.walk(root.getJSONArray("outliner"), null);
@@ -296,6 +310,29 @@ final class BbScene {
     }
 
     // ------------------------------------------------------------------
+    /** Troca a animacao tocada (rearma as curvas de cada grupo). */
+    void selectAnimation(int idx) throws Exception {
+        if (idx < 0 || idx >= animSets.size()) return;
+        Map<String, JSONObject> set = animSets.get(idx);
+        for (Group g : groups) {
+            JSONObject an = set.get(g.uuid);
+            g.rot = null;
+            g.pos = null;
+            g.scl = null;
+            g.animated = false;
+            if (an != null) {
+                JSONArray kfs = an.optJSONArray("keyframes");
+                if (kfs != null) {
+                    g.rot = channel(kfs, "rotation");
+                    g.pos = channel(kfs, "position");
+                    g.scl = channel(kfs, "scale");
+                    g.animated = g.rot != null || g.pos != null || g.scl != null;
+                }
+            }
+        }
+        length = animLens.get(idx);
+    }
+
     private void walk(JSONArray items, Group parent) throws Exception {
         for (int i = 0; i < items.length(); i++) {
             Object o = items.get(i);
@@ -312,12 +349,11 @@ final class BbScene {
                 JSONObject def = grpMap.get(uuid);
                 // decals com transparencia e o personagem sentado ficam de fora
                 String gname = def != null ? def.optString("name", "") : "";
-                String low = gname.toLowerCase(java.util.Locale.ROOT);
                 if (gname.equals("Sombras_e_luz") || gname.equals("Personagem") || gname.equals("Luz_do_abajur")
-                        || low.contains("anatomia") || low.contains("vulva") || low.contains("genital")
-                        || low.contains("penis")) continue;
+                        || gname.equals("Anatomia_vulva_adulta")) continue;
                 if (parent == null && skipTop.contains(gname)) continue;
                 Group g = new Group();
+                g.uuid = uuid;
                 if (def != null) {
                     g.name = def.optString("name", "?");
                     JSONArray org = def.optJSONArray("origin");

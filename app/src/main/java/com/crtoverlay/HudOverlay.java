@@ -10,7 +10,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-/** Painel de FPS + botoes: carga, camera (3a/1a/livre), colisao, personagem e pulo. */
+/** Painel de FPS + botoes: carga, camera, colisao, personagem, animacao, zoom, pulo, importar/apagar. */
 final class HudOverlay {
 
     static final int[] LEVELS = {1, 4, 16};
@@ -19,11 +19,12 @@ final class HudOverlay {
     private HudOverlay() {
     }
 
-    private static void add(Activity a, Button b, int gravity, int left, int right) {
+    private static void add(Activity a, Button b, int gravity, int left, int right, int bottom) {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity);
         lp.leftMargin = left;
         lp.rightMargin = right;
+        lp.bottomMargin = bottom;
         a.addContentView(b, lp);
     }
 
@@ -33,6 +34,7 @@ final class HudOverlay {
         Player.freeCam = false;
         Player.noclip = false;
         OrbitCam.I.pitch = 20f;
+        OrbitCam.I.fov = 45f;
 
         final TextView tv = new TextView(a);
         tv.setTextColor(0xFFFFFF66);
@@ -44,6 +46,9 @@ final class HudOverlay {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.START));
 
+        final int BL = Gravity.BOTTOM | Gravity.START;
+
+        // linha de baixo
         final Button load = new Button(a);
         load.setText("Carga: x1");
         load.setOnClickListener(v -> {
@@ -55,11 +60,12 @@ final class HudOverlay {
             meter.reset();
             load.setText("Carga: x" + next);
         });
-        add(a, load, Gravity.BOTTOM | Gravity.START, 0, 0);
+        add(a, load, BL, 0, 0, 0);
 
         final Button cam = new Button(a);
         cam.setText("Camera: 3a pessoa");
         cam.setOnClickListener(v -> {
+            OrbitCam.I.fov = 45f;
             if (Player.freeCam) {
                 Player.freeCam = false;
                 Player.firstPerson = false;
@@ -75,7 +81,7 @@ final class HudOverlay {
                 cam.setText("Camera: 1a pessoa");
             }
         });
-        add(a, cam, Gravity.BOTTOM | Gravity.START, 330, 0);
+        add(a, cam, BL, 330, 0, 0);
 
         final Button col = new Button(a);
         col.setText("Colisao: ligada");
@@ -84,31 +90,45 @@ final class HudOverlay {
             Player.noclip = off;
             col.setText(off ? "Colisao: desligada" : "Colisao: ligada");
         });
-        add(a, col, Gravity.BOTTOM | Gravity.START, 760, 0);
+        add(a, col, BL, 760, 0, 0);
 
         final Button who = new Button(a);
-        who.setText("Personagem: " + Player.NAMES[Player.active]);
-        who.setOnClickListener(v -> {
-            Player.switchNext();
-            who.setText("Personagem: " + Player.NAMES[Player.active]);
-        });
-        add(a, who, Gravity.BOTTOM | Gravity.START, 1190, 0);
+        who.setText("Personagem: " + Player.NAMES[Math.min(Player.active, Player.NAMES.length - 1)]);
+        who.setOnClickListener(v -> Player.switchNext());
+        add(a, who, BL, 1190, 0, 0);
+
+        // linha de cima (acima da de baixo)
+        final Button anim = new Button(a);
+        anim.setText("Animacao: auto");
+        anim.setOnClickListener(v -> Player.I.nextAnim());
+        add(a, anim, BL, 0, 0, 130);
+
+        final Button zm = new Button(a);
+        zm.setText("Zoom -");
+        zm.setOnClickListener(v -> OrbitCam.I.zoom(0.8f));
+        add(a, zm, BL, 560, 0, 130);
+
+        final Button zp = new Button(a);
+        zp.setText("Zoom +");
+        zp.setOnClickListener(v -> OrbitCam.I.zoom(1.25f));
+        add(a, zp, BL, 760, 0, 130);
 
         final Button jump = new Button(a);
         jump.setText("PULAR");
         jump.setTextSize(18f);
         jump.setOnClickListener(v -> Player.I.jump());
-        add(a, jump, Gravity.BOTTOM | Gravity.END, 0, 300);
+        add(a, jump, Gravity.BOTTOM | Gravity.END, 0, 300, 0);
 
+        // canto de cima, direita
         final Button imp = new Button(a);
         imp.setText("Importar personagem");
         imp.setOnClickListener(v -> onImport.run());
-        add(a, imp, Gravity.TOP | Gravity.END, 0, 20);
+        add(a, imp, Gravity.TOP | Gravity.END, 0, 20, 0);
 
         final Button del = new Button(a);
-        del.setText("Apagar este");
+        del.setText("Apagar importados");
         del.setOnClickListener(v -> onDelete.run());
-        add(a, del, Gravity.TOP | Gravity.END, 0, 560);
+        add(a, del, Gravity.TOP | Gravity.END, 0, 560, 0);
 
         final Handler h = new Handler(Looper.getMainLooper());
         h.post(new Runnable() {
@@ -117,6 +137,7 @@ final class HudOverlay {
                 tv.setText(meter.text());
                 String[] nm = Player.NAMES;
                 who.setText("Personagem: " + nm[Math.min(Player.active, nm.length - 1)]);
+                anim.setText("Animacao: " + Player.I.animLabel());
                 h.postDelayed(this, 500);
             }
         });

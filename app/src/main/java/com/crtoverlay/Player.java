@@ -8,10 +8,12 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
- * Personagens controlaveis. Os DOIS ficam no quarto ao mesmo tempo (como no GTA): voce controla um,
- * o outro fica parado onde foi deixado. O botao "Personagem" troca; a camera desliza e faz um zoom-out.
+ * Personagens controlaveis. Todos ficam no quarto ao mesmo tempo (como no GTA): voce controla um,
+ * os outros ficam parados onde foram deixados. O botao "Personagem" troca; a camera desliza.
  */
 final class Player {
 
@@ -21,8 +23,9 @@ final class Player {
     static volatile int active = 0;
     static volatile Player I = ALL[0];
     static float spawnX = 0f, spawnZ = -24f;
-    static volatile float switchT = 0f;        // 1 -> 0 durante a troca de personagem
+    private static final Map<String, Player> BY_NAME = new HashMap<>();
 
+    static volatile float switchT = 0f;        // 1 -> 0 durante a troca de personagem
     static volatile boolean firstPerson = false;
     static volatile boolean freeCam = false;
     static volatile boolean noclip = false;
@@ -30,8 +33,13 @@ final class Player {
     float x = 0f, y = 0f, z = -24f, vy = 0f;
     float heading = 0f;   // graus; 0 = olhando para +Z
     float phase = 0f;     // balanco procedural (personagem sem animacao)
-    float animT = 0f;     // relogio da animacao (personagem animado)
+    float animT = 0f;     // relogio da animacao ao andar
     float walk = 0f;      // 0 parado .. 1 andando
+    boolean running = false;
+    float clock = 0f;     // relogio livre (animacao escolhida / idle)
+    float airT = 0f;      // tempo no ar
+    int animSel = -1;     // -1 = automatico; >=0 = animacao escolhida no botao
+    String[] anims = new String[0];
 
     private static final float SPEED = 26f;
     private static final float R = 1.5f;   // raio do boneco
@@ -73,21 +81,31 @@ final class Player {
 
     /** Define a lista de personagens (de fabrica + importados). Quem ja existia mantem a posicao. */
     static void setRoster(String[] names, String[] files) {
+        if (BY_NAME.isEmpty()) {
+            BY_NAME.put("Homem", ALL[0]);
+            BY_NAME.put("Fernanda", ALL[1]);
+        }
+        Player cur = I;
         Player[] arr = new Player[names.length];
         for (int i = 0; i < arr.length; i++) {
-            if (i < ALL.length) {
-                arr[i] = ALL[i];
-            } else {
-                arr[i] = new Player();
-                arr[i].x = spawnX + 20f * (i % 4);
-                arr[i].z = spawnZ + 20f * (i / 4);
+            Player p = BY_NAME.get(names[i]);
+            if (p == null) {
+                p = new Player();
+                p.x = spawnX + 20f * (i % 4);
+                p.z = spawnZ + 20f * (i / 4);
+                BY_NAME.put(names[i], p);
             }
+            arr[i] = p;
         }
         NAMES = names;
         FILES = files;
         ALL = arr;
-        if (active >= arr.length) active = 0;
-        I = ALL[active];
+        int idx = 0;
+        for (int i = 0; i < arr.length; i++) {
+            if (arr[i] == cur) idx = i;
+        }
+        active = idx;
+        I = ALL[idx];
     }
 
     /** Troca o personagem controlado (GTA, mas com camera que desliza). */
@@ -99,20 +117,40 @@ final class Player {
         switchT = 1f;
     }
 
+    void setAnims(String[] names) {
+        anims = names;
+        if (animSel >= names.length) animSel = -1;
+    }
+
+    /** auto -> animacao 1 -> animacao 2 ... -> auto */
+    void nextAnim() {
+        if (anims.length == 0) return;
+        animSel = animSel + 1 >= anims.length ? -1 : animSel + 1;
+        clock = 0f;
+    }
+
+    String animLabel() {
+        if (anims.length == 0) return "nenhuma";
+        return animSel < 0 ? "auto" : anims[animSel];
+    }
+
     void jump() {
         if (y <= 0.01f && !freeCam) vy = 62f;
     }
 
     /** jx: direita(+); jy: frente(+); camYaw: direcao da camera; isActive: e o personagem controlado. */
     void update(float dt, float jx, float jy, float camYaw, boolean isActive) {
-        // gravidade / pulo
+        clock += dt;
         y += vy * dt;
         vy -= 190f * dt;
         if (y < 0f) {
             y = 0f;
             vy = 0f;
         }
+        if (y > 0.01f) airT += dt;
+        else airT = 0f;
         float len = (float) Math.sqrt(jx * jx + jy * jy);
+        running = false;
         if (len > 0.12f) {
             double yw = Math.toRadians(camYaw);
             float fx = (float) -Math.sin(yw), fz = (float) -Math.cos(yw);
@@ -122,8 +160,8 @@ final class Player {
             if (ml > 1e-4f) {
                 mx /= ml;
                 mz /= ml;
-                boolean run = len > 0.9f;
-                float sp = SPEED * Math.min(len, 1f) * (run ? 1.6f : 1f) * dt;
+                running = len > 0.9f;
+                float sp = SPEED * Math.min(len, 1f) * (running ? 1.6f : 1f) * dt;
                 move(mx * sp, 0f);
                 move(0f, mz * sp);
                 if (!firstPerson) {
@@ -134,7 +172,7 @@ final class Player {
                     if (diff < -step) diff = -step;
                     heading += diff;
                 }
-                animT += dt * Math.max(len, 0.5f) * (run ? 1.7f : 1f);
+                animT += dt * Math.max(len, 0.5f) * (running ? 1.7f : 1f);
             }
             walk = Math.min(1f, walk + dt * 6f);
             phase += dt * 10f * Math.min(len, 1f);

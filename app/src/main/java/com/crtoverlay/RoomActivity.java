@@ -37,6 +37,7 @@ public class RoomActivity extends Activity {
     static final String MODEL_ASSET = "Quarto_Realista.bbmodel";
 
     private GLSurfaceView glView;
+    private SceneRenderer renderer;
     private final FpsMeter meter = new FpsMeter();
     private OrbitCam.Touch touch;
 
@@ -44,7 +45,8 @@ public class RoomActivity extends Activity {
         super.onCreate(state);
         glView = new GLSurfaceView(this);
         glView.setEGLContextClientVersion(2);
-        glView.setRenderer(new SceneRenderer(this, meter));
+        renderer = new SceneRenderer(this, meter);
+        glView.setRenderer(renderer);
         glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         glView.setOnTouchListener(new GameInput());
         setContentView(glView);
@@ -76,36 +78,80 @@ public class RoomActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req != REQ_IMPORT || res != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        String shown = displayName(uri);
+        String low = shown.toLowerCase(java.util.Locale.ROOT);
+        if (!low.endsWith(".bbmodel")) {
+            String ext = low.contains(".") ? low.substring(low.lastIndexOf('.')) : "(sem extensao)";
+            Toast.makeText(this, "Formato " + ext + " ainda nao e suportado. Por enquanto so .bbmodel (Blockbench).",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        File out = null;
         try {
-            String base = displayName(uri).replaceAll("(?i)\\.bbmodel$", "").replaceAll("[^A-Za-z0-9_-]", "_");
+            String base = shown.replaceAll("(?i)\\.bbmodel$", "").replaceAll("[^A-Za-z0-9_-]", "_");
             if (base.isEmpty()) base = "personagem";
             File dir = new File(getFilesDir(), "chars");
             dir.mkdirs();
-            File out = new File(dir, base + ".bbmodel");
+            out = new File(dir, base + ".bbmodel");
+            long total = 0;
+            int first = -1;
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream os = new FileOutputStream(out)) {
                 byte[] buf = new byte[65536];
                 int n;
-                while ((n = in.read(buf)) != -1) os.write(buf, 0, n);
+                while ((n = in.read(buf)) != -1) {
+                    if (first < 0) {
+                        for (int i = 0; i < n; i++) {
+                            if (!Character.isWhitespace(buf[i])) {
+                                first = buf[i];
+                                break;
+                            }
+                        }
+                    }
+                    total += n;
+                    if (total > 60L * 1024 * 1024) throw new Exception("arquivo maior que 60 MB");
+                    os.write(buf, 0, n);
+                }
             }
-            Toast.makeText(this, "Importado: " + base, Toast.LENGTH_SHORT).show();
-            recreate();
+            if (first != '{') throw new Exception("o arquivo nao parece um .bbmodel valido");
+            Toast.makeText(this, "Importado: " + base + " (" + (total / 1024 / 1024) + " MB). Carregando...",
+                    Toast.LENGTH_SHORT).show();
+            final SceneRenderer r = renderer;
+            glView.queueEvent(r::rebuild);
         } catch (Exception e) {
+            if (out != null) out.delete();
             Toast.makeText(this, "Nao consegui importar: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
+    /** Lista os personagens importados e deixa apagar um (ou todos). */
     void deleteActive() {
-        int i = Player.active;
-        String[] fl = Player.FILES;
-        if (i < fl.length && fl[i] != null) {
-            //noinspection ResultOfMethodCallIgnored
-            new File(fl[i]).delete();
-            Toast.makeText(this, "Personagem apagado", Toast.LENGTH_SHORT).show();
-            recreate();
-        } else {
-            Toast.makeText(this, "So da pra apagar personagens importados", Toast.LENGTH_SHORT).show();
+        final String[] names = Player.NAMES;
+        final String[] files = Player.FILES;
+        final List<Integer> idx = new ArrayList<>();
+        for (int i = 0; i < files.length && i < names.length; i++) {
+            if (files[i] != null) idx.add(i);
         }
+        if (idx.isEmpty()) {
+            Toast.makeText(this, "Nenhum personagem importado", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] items = new String[idx.size() + 1];
+        for (int k = 0; k < idx.size(); k++) items[k] = "Apagar: " + names[idx.get(k)];
+        items[idx.size()] = "Apagar TODOS os importados";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Personagens importados")
+                .setItems(items, (d, which) -> {
+                    if (which == idx.size()) {
+                        for (int i : idx) new File(files[i]).delete();
+                    } else {
+                        new File(files[idx.get(which)]).delete();
+                    }
+                    final SceneRenderer r = renderer;
+                    glView.queueEvent(r::rebuild);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     @Override protected void onPause() {
@@ -169,6 +215,8 @@ public class RoomActivity extends Activity {
         private long startNs;
         private long lastNs;
         private CharRender[] chars = new CharRender[0];
+        private final java.util.Map<String, CharRender> cache = new java.util.HashMap<>();
+        private float aspect = 1f;
         private float camX = 0f, camZ = 0f;
         private float fcx, fcy, fcz;
         private float lastEx, lastEy, lastEz;
@@ -302,49 +350,109 @@ public class RoomActivity extends Activity {
             act.runOnUiThread(() -> Toast.makeText(act, msg, Toast.LENGTH_LONG).show());
         }
 
+        private CharRender get(String key, float h) throws Exception {
+            CharRender c = cache.get(key);
+            if (c == null) {
+                c = new CharRender(key, h);
+                cache.put(key, c);
+            }
+            return c;
+        }
+
+        private static void writeMarker(File f, String text) {
+            try (FileOutputStream fo = new FileOutputStream(f)) {
+                fo.write(text.getBytes("UTF-8"));
+            } catch (Exception ignored) {
+            }
+        }
+
+        /** Recarrega a lista (chamado ao importar/apagar), sem reiniciar a tela. */
+        void rebuild() {
+            try {
+                buildChars();
+                meter.reset();
+            } catch (Throwable t) {
+                Log.e("RoomActivity", "erro ao recarregar", t);
+                toast("Erro ao recarregar: " + t.getMessage());
+            }
+        }
+
         /** Homem e Fernanda (de fabrica) + os personagens importados (pasta files/chars). */
         private void buildChars() throws Exception {
+            File dir = new File(act.getFilesDir(), "chars");
+            File marker = new File(dir, ".loading");
+            if (marker.exists()) {
+                // a ultima tentativa nao terminou (travou ou foi fechada a forca): remove o arquivo culpado
+                String bad = "";
+                try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(marker))) {
+                    bad = String.valueOf(br.readLine());
+                } catch (Exception ignored) {
+                }
+                if (new File(dir, bad).delete()) {
+                    toast("O arquivo " + bad + " travou o app da ultima vez e foi removido.");
+                }
+                marker.delete();
+            }
             List<CharRender> list = new ArrayList<>();
             List<String> names = new ArrayList<>();
             List<String> files = new ArrayList<>();
-            list.add(new CharRender("Personagem_T_pose.bbmodel", 0f));
+            java.util.Set<String> used = new java.util.HashSet<>();
+            list.add(get("Personagem_T_pose.bbmodel", 0f));
+            used.add("Personagem_T_pose.bbmodel");
             names.add("Homem");
             files.add(null);
             try {
-                list.add(new CharRender("Fernanda_animada.bbmodel", 0f));
+                list.add(get("Fernanda_animada.bbmodel", 0f));
+                used.add("Fernanda_animada.bbmodel");
                 names.add("Fernanda");
                 files.add(null);
             } catch (Throwable t) {
                 Log.e("RoomActivity", "Fernanda nao carregou", t);
                 toast("Fernanda nao carregou: " + t.getMessage());
             }
-            File[] fs = new File(act.getFilesDir(), "chars").listFiles();
+            File[] fs = dir.listFiles();
             if (fs != null) {
                 java.util.Arrays.sort(fs);
                 for (File f : fs) {
                     String fn = f.getName();
                     if (!fn.endsWith(".bbmodel")) continue;
                     String nm = fn.substring(0, fn.length() - 8);
+                    String path = f.getAbsolutePath();
                     try {
-                        CharRender cr = new CharRender(f.getAbsolutePath(), 22f);
+                        if (!cache.containsKey(path)) {
+                            toast("Carregando " + nm + "...");
+                            writeMarker(marker, fn);
+                        }
+                        CharRender cr = get(path, 22f);
+                        marker.delete();
                         list.add(cr);
+                        used.add(path);
                         names.add(nm);
-                        files.add(f.getAbsolutePath());
+                        files.add(path);
                         if (cr.triangles() > 80000) {
                             toast(nm + " e pesado (" + (cr.triangles() / 1000) + " mil triangulos)");
                         }
                     } catch (Throwable t) {
+                        marker.delete();
                         Log.e("RoomActivity", "erro ao abrir " + nm, t);
-                        toast("Nao consegui abrir " + nm + ": " + t.getMessage());
-                        if (t instanceof Exception) {
-                            //noinspection ResultOfMethodCallIgnored
-                            f.delete();
-                        }
+                        toast("Nao consegui abrir " + nm + " (" + t.getClass().getSimpleName() + "). Removido.");
+                        f.delete();
                     }
+                }
+            }
+            java.util.Iterator<java.util.Map.Entry<String, CharRender>> it = cache.entrySet().iterator();
+            while (it.hasNext()) {
+                java.util.Map.Entry<String, CharRender> e = it.next();
+                if (!used.contains(e.getKey())) {
+                    e.getValue().release();
+                    it.remove();
                 }
             }
             chars = list.toArray(new CharRender[0]);
             Player.setRoster(names.toArray(new String[0]), files.toArray(new String[0]));
+            for (int i = 0; i < chars.length && i < Player.ALL.length; i++) {
+                Player.ALL[i].setAnims(chars[i].animNames());
+            }
         }
 
         private void drawChars() {
@@ -373,6 +481,8 @@ public class RoomActivity extends Activity {
             private final float[] r = new float[3], p = new float[3], s = new float[3];
 
             private float scale = 1f, yOff = 0f;
+            private final int[] texIds;
+            private int curAnim = -1, idleIdx = -1, runIdx = -1, jumpIdx = -1, walkIdx = -1;
 
             int triangles() {
                 return sc.triangleCount;
@@ -380,16 +490,13 @@ public class RoomActivity extends Activity {
 
             CharRender(String asset, float targetHeight) throws Exception {
                 sc = BbScene.load(act, asset, true);
-                boolean an = false;
-                for (BbScene.Group g0 : sc.groups) {
-                    if (g0.animated) an = true;
-                }
-                this.animated = an;
+                this.animated = !sc.animNames.isEmpty();
                 if (targetHeight > 0f && sc.maxY - sc.minY > 1f) {
                     scale = targetHeight / (sc.maxY - sc.minY);
                     yOff = -sc.minY;
                 }
                 int[] tex = new int[sc.textures.size()];
+                texIds = tex;
                 for (int i = 0; i < tex.length; i++) {
                     tex[i] = uploadTexture(sc.textures.get(i));
                     sc.textures.get(i).recycle();
@@ -425,7 +532,17 @@ public class RoomActivity extends Activity {
                     if (!list.isEmpty()) draws[i] = list.toArray(new Draw[0]);
                 }
                 if (animated) {
-                    // parado = instante da animacao em que as pernas ficam mais retas
+                    for (int i = 0; i < sc.animNames.size(); i++) {
+                        String ln = sc.animNames.get(i).toLowerCase(java.util.Locale.ROOT);
+                        if (ln.equals("idle") || ln.contains("parado")) idleIdx = i;
+                        else if (ln.contains("correr") || ln.equals("run")) runIdx = i;
+                        else if (ln.contains("pul") || ln.contains("jump")) jumpIdx = i;
+                        else if (ln.contains("andar") || ln.contains("walk")) walkIdx = i;
+                    }
+                    if (walkIdx < 0) walkIdx = sc.defaultAnim;
+                    sc.selectAnimation(walkIdx);
+                    curAnim = walkIdx;
+                    // parado (sem animacao idle) = instante da andada em que as pernas ficam mais retas
                     float best = 1e9f;
                     for (int k = 0; k < 32; k++) {
                         float t = sc.length * k / 32f;
@@ -444,6 +561,30 @@ public class RoomActivity extends Activity {
                 }
             }
 
+            String[] animNames() {
+                return sc.animNames.toArray(new String[0]);
+            }
+
+            /** Libera texturas e buffers da GPU (ao apagar o personagem). */
+            void release() {
+                int[] one = new int[1];
+                for (int t : texIds) {
+                    one[0] = t;
+                    GLES20.glDeleteTextures(1, one, 0);
+                }
+                for (Draw d : stat) {
+                    one[0] = d.vbo;
+                    GLES20.glDeleteBuffers(1, one, 0);
+                }
+                for (Draw[] ds : draws) {
+                    if (ds == null) continue;
+                    for (Draw d : ds) {
+                        one[0] = d.vbo;
+                        GLES20.glDeleteBuffers(1, one, 0);
+                    }
+                }
+            }
+
             void draw(Player pl, boolean hideHead) {
                 Matrix.setIdentityM(base, 0);
                 Matrix.translateM(base, 0, pl.x, pl.y, pl.z);
@@ -452,8 +593,36 @@ public class RoomActivity extends Activity {
                 Matrix.translateM(base, 0, 0f, yOff, 0f);
                 float t = 0f, sw = 0f;
                 if (animated) {
-                    boolean idle = pl.walk < 0.05f && pl.y < 0.01f;
-                    t = idle ? idleT : (pl.animT % sc.length);
+                    int want;
+                    float tt;
+                    if (pl.animSel >= 0 && pl.animSel < sc.animNames.size()) {
+                        want = pl.animSel;
+                        tt = pl.clock;
+                    } else if (pl.y > 0.01f && jumpIdx >= 0) {
+                        want = jumpIdx;
+                        tt = pl.airT;
+                    } else if (pl.walk > 0.05f) {
+                        want = (pl.running && runIdx >= 0) ? runIdx : walkIdx;
+                        tt = pl.animT;
+                    } else if (idleIdx >= 0) {
+                        want = idleIdx;
+                        tt = pl.clock;
+                    } else {
+                        want = walkIdx;
+                        tt = -1f;
+                    }
+                    if (want != curAnim) {
+                        try {
+                            sc.selectAnimation(want);
+                        } catch (Exception ex) {
+                            Log.e("RoomActivity", "animacao", ex);
+                        }
+                        curAnim = want;
+                    }
+                    float len = Math.max(sc.length, 0.01f);
+                    if (tt < 0f) t = idleT;
+                    else if (want == jumpIdx && pl.animSel < 0) t = Math.min(tt, len - 0.01f);
+                    else t = tt % len;
                 } else {
                     sw = (float) Math.sin(pl.phase) * 40f * pl.walk;
                 }
@@ -501,7 +670,7 @@ public class RoomActivity extends Activity {
 
         @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
             GLES20.glViewport(0, 0, w, h);
-            float aspect = (float) w / (float) Math.max(h, 1);
+            aspect = (float) w / (float) Math.max(h, 1);
             Matrix.perspectiveM(proj, 0, OrbitCam.FOV, aspect, OrbitCam.NEAR, OrbitCam.FAR);
         }
 
@@ -563,6 +732,7 @@ public class RoomActivity extends Activity {
                         c.yaw, i == Player.active);
             }
             Player pl = Player.I;
+            Matrix.perspectiveM(proj, 0, OrbitCam.I.fov, aspect, OrbitCam.NEAR, OrbitCam.FAR);
             if (Player.switchT > 0f) Player.switchT = Math.max(0f, Player.switchT - dt * 1.1f);
             double yr = Math.toRadians(c.yaw), pr = Math.toRadians(c.pitch);
             float fdx = (float) (-Math.sin(yr) * Math.cos(pr));
