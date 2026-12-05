@@ -36,6 +36,7 @@ final class BbScene {
     static final float[] ROT_SIGN = {1f, 1f, 1f};
     static volatile boolean xyzOrder = false;
     static volatile int preset = 1;
+    static volatile float overlayClock = 0f;   // relogio das animacoes em camada (piscar, balanco...)
     static final String[] PRESET_NAMES = {"padrao", "sinais +", "ordem XYZ", "XYZ + sinais +"};
 
     /** Botao "Eixos" do jogo: testa outras convencoes de rotacao sem precisar de nova build. */
@@ -142,6 +143,11 @@ final class BbScene {
         String uuid = "";
         float gx, gy, gz;        // rotacao base do grupo no Blockbench (graus)
         boolean hasBase;
+        Channel orot, opos, oscl;   // animacao em CAMADA (toca sempre, por cima da principal)
+        float olen = 1f;
+        boolean hasOverlay;
+        float sx, sz;               // rotacao da fisica de mola (graus)
+        boolean spring;
         int index;
         Group parent;
         float ox, oy, oz;
@@ -175,6 +181,27 @@ final class BbScene {
                 r[0] += gx * ROT_SIGN[0];
                 r[1] += gy * ROT_SIGN[1];
                 r[2] += gz * ROT_SIGN[2];
+            }
+            if (hasOverlay) {
+                float ot = olen > 0.01f ? overlayClock % olen : 0f;
+                if (orot != null) {
+                    orot.eval(ot, tmp);
+                    for (int k = 0; k < 3; k++) r[k] += tmp[k] * ROT_SIGN[k];
+                }
+                if (opos != null) {
+                    opos.eval(ot, tmp);
+                    for (int k = 0; k < 3; k++) p[k] += tmp[k] * POS_SIGN[k];
+                }
+                if (oscl != null) {
+                    oscl.eval(ot, tmp);
+                    s[0] *= tmp[0];
+                    s[1] *= tmp[1];
+                    s[2] *= tmp[2];
+                }
+            }
+            if (spring) {
+                r[0] += sx;
+                r[2] += sz;
             }
         }
     }
@@ -274,12 +301,22 @@ final class BbScene {
                 if (nm.equals("cena_completa")) cena = i;
                 else if (walkI < 0 && (low.contains("walk") || low.contains("andar"))) walkI = i;
             }
-            s.defaultAnim = cena >= 0 ? cena : (walkI >= 0 ? walkI : 0);
-            s.length = s.animLens.get(s.defaultAnim);
-            s.animMap.putAll(s.animSets.get(s.defaultAnim));
+            int firstBody = -1;
+            for (int i = 0; i < s.animNames.size(); i++) {
+                if (!isOverlayName(s.animNames.get(i))) {
+                    firstBody = i;
+                    break;
+                }
+            }
+            s.defaultAnim = cena >= 0 ? cena : (walkI >= 0 ? walkI : firstBody);
+            if (s.defaultAnim >= 0) {
+                s.length = s.animLens.get(s.defaultAnim);
+                s.animMap.putAll(s.animSets.get(s.defaultAnim));
+            }
         }
 
         s.walk(root.getJSONArray("outliner"), null);
+        s.buildOverlays();
 
         for (int i = 0; i < nTex; i++) {
             if (s.staticByTex[i] != null) s.staticBatches.add(s.staticByTex[i]);
@@ -346,6 +383,36 @@ final class BbScene {
     }
 
     // ------------------------------------------------------------------
+    /** Animacoes "de camada" (piscar, balanco, respirar...) tocam sempre, por cima da animacao principal. */
+    static boolean isOverlayName(String n) {
+        String l = n.toLowerCase(java.util.Locale.ROOT);
+        return l.contains("piscar") || l.contains("blink") || l.contains("balanco") || l.contains("balanço")
+                || l.contains("respir") || l.contains("breath") || l.contains("overlay")
+                || l.contains("camada") || l.startsWith("layer") || l.contains("_layer");
+    }
+
+    private void buildOverlays() throws Exception {
+        for (int i = 0; i < animNames.size(); i++) {
+            if (!isOverlayName(animNames.get(i))) continue;
+            Map<String, JSONObject> set = animSets.get(i);
+            for (Group g : groups) {
+                JSONObject an = set.get(g.uuid);
+                if (an == null) continue;
+                JSONArray kfs = an.optJSONArray("keyframes");
+                if (kfs == null) continue;
+                Channel a = channel(kfs, "rotation");
+                Channel b = channel(kfs, "position");
+                Channel c = channel(kfs, "scale");
+                if (a == null && b == null && c == null) continue;
+                g.orot = a;
+                g.opos = b;
+                g.oscl = c;
+                g.olen = animLens.get(i);
+                g.hasOverlay = true;
+            }
+        }
+    }
+
     /** Troca a animacao tocada (rearma as curvas de cada grupo). */
     void selectAnimation(int idx) throws Exception {
         if (idx < 0 || idx >= animSets.size()) return;
@@ -386,7 +453,7 @@ final class BbScene {
                 // decals com transparencia e o personagem sentado ficam de fora
                 String gname = def != null ? def.optString("name", "") : "";
                 if (gname.equals("Sombras_e_luz") || gname.equals("Personagem") || gname.equals("Luz_do_abajur")
-                        || gname.equals("Anatomia_vulva_adulta")) continue;
+                        || gname.equals("Anatomia_vulva_adulta") || gname.equals("Onde eles está")) continue;
                 if (parent == null && skipTop.contains(gname)) continue;
                 Group g = new Group();
                 g.uuid = uuid;

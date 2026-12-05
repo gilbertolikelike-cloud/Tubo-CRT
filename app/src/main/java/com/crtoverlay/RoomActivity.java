@@ -218,6 +218,7 @@ public class RoomActivity extends Activity {
         private CharRender[] chars = new CharRender[0];
         private final java.util.Map<String, CharRender> cache = new java.util.HashMap<>();
         private float aspect = 1f;
+        private float curDt = 0.016f;
         private float camX = 0f, camZ = 0f;
         private float fcx, fcy, fcz;
         private float lastEx, lastEy, lastEz;
@@ -511,6 +512,8 @@ public class RoomActivity extends Activity {
 
             private float scale = 1f, yOff = 0f;
             private final int[] texIds;
+            private final boolean[] inHead;
+            private final float[] sAng, sVel;
             private int curAnim = -1, idleIdx = -1, runIdx = -1, jumpIdx = -1, walkIdx = -1;
 
             int triangles() {
@@ -519,7 +522,7 @@ public class RoomActivity extends Activity {
 
             CharRender(String asset, float targetHeight) throws Exception {
                 sc = BbScene.load(act, asset, true);
-                this.animated = !sc.animNames.isEmpty();
+                this.animated = sc.defaultAnim >= 0;   // so com animacoes de camada = corpo usa o balanco do codigo
                 if (targetHeight > 0f && sc.maxY - sc.minY > 1f) {
                     scale = targetHeight / (sc.maxY - sc.minY);
                     yOff = -sc.minY;
@@ -536,29 +539,50 @@ public class RoomActivity extends Activity {
                 world = new float[n][16];
                 rest = new float[n];
                 swing = new float[n];
+                inHead = new boolean[n];
+                sAng = new float[2 * n];
+                sVel = new float[2 * n];
                 for (int i = 0; i < n; i++) {
                     BbScene.Group g = sc.groups.get(i);
                     String nm = g.name;
+                    String ln0 = nm.toLowerCase(java.util.Locale.ROOT);
                     if (!animated) {
-                        if (nm.equals("Braco_D")) {
+                        if (ln0.equals("braco_d")) {
                             rest[i] = 80f;
                             swing[i] = 1f;
-                        } else if (nm.equals("Braco_E")) {
+                        } else if (ln0.equals("braco_e")) {
                             rest[i] = -80f;
                             swing[i] = -1f;
-                        } else if (nm.equals("Perna_D")) {
+                        } else if (ln0.equals("perna_d")) {
                             swing[i] = -1f;
-                        } else if (nm.equals("Perna_E")) {
+                        } else if (ln0.equals("perna_e")) {
                             swing[i] = 1f;
                         }
                     }
-                    if (nm.equals("Cabeca")) head = i;
+                    if (ln0.equals("cabeca")) head = i;
+                    // mechas de cabelo e grupos "mola_" ganham fisica de mola
+                    if (ln0.startsWith("franja_") || ln0.startsWith("lateral_") || ln0.startsWith("tras_")
+                            || ln0.startsWith("mola_")) {
+                        g.spring = true;
+                    }
                     if (g.batches == null) continue;
                     List<Draw> list = new ArrayList<>();
                     for (BbScene.Batch b : g.batches) {
                         if (b != null && b.floats > 0) list.add(makeDraw(b, tex[b.texture]));
                     }
                     if (!list.isEmpty()) draws[i] = list.toArray(new Draw[0]);
+                }
+                if (head >= 0) {
+                    for (int i = 0; i < n; i++) {
+                        BbScene.Group anc = sc.groups.get(i);
+                        while (anc != null) {
+                            if (anc.index == head) {
+                                inHead[i] = true;
+                                break;
+                            }
+                            anc = anc.parent;
+                        }
+                    }
                 }
                 if (animated) {
                     for (int i = 0; i < sc.animNames.size(); i++) {
@@ -615,6 +639,26 @@ public class RoomActivity extends Activity {
             }
 
             void draw(Player pl, boolean hideHead) {
+                BbScene.overlayClock = pl.clock;
+                // fisica de mola nas mechas: elas ficam para tras do movimento e voltam balancando
+                float hr = (float) Math.toRadians(pl.heading);
+                float vf = pl.vx * (float) Math.sin(hr) + pl.vz * (float) Math.cos(hr);
+                float vl = pl.vx * (float) Math.cos(hr) - pl.vz * (float) Math.sin(hr);
+                float dts = Math.min(curDt, 0.05f);
+                for (int i = 0; i < sc.groups.size(); i++) {
+                    BbScene.Group sg = sc.groups.get(i);
+                    if (!sg.spring) continue;
+                    float k = 90f + (i % 5) * 15f;
+                    float tx = Math.max(-30f, Math.min(30f, vf * 0.5f));
+                    float tz = Math.max(-30f, Math.min(30f, -vl * 0.5f));
+                    int b2 = i * 2;
+                    sVel[b2] += (k * (tx - sAng[b2]) - 9f * sVel[b2]) * dts;
+                    sAng[b2] += sVel[b2] * dts;
+                    sVel[b2 + 1] += (k * (tz - sAng[b2 + 1]) - 9f * sVel[b2 + 1]) * dts;
+                    sAng[b2 + 1] += sVel[b2 + 1] * dts;
+                    sg.sx = sAng[b2];
+                    sg.sz = sAng[b2 + 1];
+                }
                 Matrix.setIdentityM(base, 0);
                 Matrix.translateM(base, 0, pl.x, pl.y, pl.z);
                 Matrix.rotateM(base, 0, pl.heading, 0f, 1f, 0f);
@@ -660,7 +704,7 @@ public class RoomActivity extends Activity {
                     BbScene.Group g = gs.get(i);
                     float[] w = world[i];
                     float[] pw = g.parent != null ? world[g.parent.index] : base;
-                    if ((animated && g.animated) || g.hasBase) {
+                    if ((animated && g.animated) || g.hasBase || g.hasOverlay || g.spring) {
                         g.pose(t, r, p, s);
                         Matrix.setIdentityM(local, 0);
                         Matrix.translateM(local, 0, g.ox + p[0], g.oy + p[1], g.oz + p[2]);
@@ -686,7 +730,7 @@ public class RoomActivity extends Activity {
                 for (int i = 0; i < draws.length; i++) {
                     Draw[] ds = draws[i];
                     if (ds == null) continue;
-                    if (i == head && hideHead) continue;
+                    if (hideHead && inHead[i]) continue;
                     Matrix.multiplyMM(mvp, 0, vp, 0, world[i], 0);
                     GLES20.glUniformMatrix4fv(locMvp, 1, false, mvp, 0);
                     GLES20.glUniformMatrix4fv(locModel, 1, false, world[i], 0);
@@ -751,6 +795,7 @@ public class RoomActivity extends Activity {
             long nowNs = System.nanoTime();
             float dt = Math.min((nowNs - lastNs) / 1e9f, 0.05f);
             lastNs = nowNs;
+            curDt = dt;
             OrbitCam c = OrbitCam.I;
             for (int i = 0; i < Player.ALL.length; i++) {
                 boolean act0 = i == Player.active && !Player.freeCam;

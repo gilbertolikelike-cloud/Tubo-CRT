@@ -36,6 +36,7 @@ final class Player {
     float animT = 0f;     // relogio da animacao ao andar
     float walk = 0f;      // 0 parado .. 1 andando
     boolean running = false;
+    float vx = 0f, vz = 0f;   // velocidade no mundo (unidades/s), usada pela fisica de mola do cabelo
     float clock = 0f;     // relogio livre (animacao escolhida / idle)
     float airT = 0f;      // tempo no ar
     int animSel = -1;     // -1 = automatico; >=0 = animacao escolhida no botao
@@ -149,6 +150,7 @@ final class Player {
         }
         if (y > 0.01f) airT += dt;
         else airT = 0f;
+        final float px0 = x, pz0 = z;
         float len = (float) Math.sqrt(jx * jx + jy * jy);
         running = false;
         if (len > 0.12f) {
@@ -178,6 +180,10 @@ final class Player {
             phase += dt * 10f * Math.min(len, 1f);
         } else {
             walk = Math.max(0f, walk - dt * 6f);
+        }
+        if (dt > 1e-4f) {
+            vx = (x - px0) / dt;
+            vz = (z - pz0) / dt;
         }
         if (firstPerson && isActive) heading = camYaw + 180f;
     }
